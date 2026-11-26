@@ -19,6 +19,7 @@ import dev.isxander.controlify.driver.steamdeck.SteamDeckDriver;
 import dev.isxander.controlify.gui.screen.RadialItems;
 import dev.isxander.controlify.gui.screen.RadialMenuScreen;
 import dev.isxander.controlify.mixins.feature.steamdeck.ScreenshotAccessor;
+import dev.isxander.controlify.mixins.feature.virtualmouse.MouseHandlerAccessor;
 import dev.isxander.controlify.server.ServerPolicies;
 import dev.isxander.controlify.utils.ControllerUtils;
 import dev.isxander.controlify.utils.DebugOverlayHelper;
@@ -56,6 +57,7 @@ public class InGameInputHandler {
     private boolean wasAiming;
     private Animation flickAnimation;
     private float trackpadLookHapticAccum;
+    private float inGameTrackpadScrollAccum;
 
     private boolean shouldShowPlayerList;
 
@@ -95,40 +97,26 @@ public class InGameInputHandler {
             minecraft.pauseGame(false);
         }
         if (minecraft.player != null) {
-            Inventory inventory = minecraft.player.getInventory();
-
             if (hotbarNextRepeatHelper.shouldAction(ControlifyBindings.NEXT_SLOT.on(controller))) {
                 hotbarNextRepeatHelper.onNavigate();
-
-                //? if >=1.21.5 {
-                inventory.setSelectedSlot((inventory.getSelectedSlot() + 1) % Inventory.getSelectionSize());
-                //?} elif >=1.21.2 {
-                /*inventory.setSelectedHotbarSlot((inventory.selected + 1) % Inventory.getSelectionSize());
-                *///?} else {
-                /*minecraft.player.getInventory().swapPaint(-1);
-                *///?}
+                emulateInGameScroll(-1);
                 controller.steamHaptics().ifPresent(h -> h.playTick(
-                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_RIGHT,
+                        SteamHapticReports.Output.TRACKPAD_RIGHT,
                         0.45f,
                         dev.isxander.controlify.rumble.RumbleSource.INTERACTION
                 ));
             }
             if (hotbarPrevRepeatHelper.shouldAction(ControlifyBindings.PREV_SLOT.on(controller))) {
                 hotbarPrevRepeatHelper.onNavigate();
-
-                //? if >=1.21.5 {
-                inventory.setSelectedSlot((inventory.getSelectedSlot() - 1 + Inventory.getSelectionSize()) % Inventory.getSelectionSize());
-                //?} elif >=1.21.2 {
-                /*inventory.setSelectedHotbarSlot((inventory.selected - 1 + Inventory.getSelectionSize()) % Inventory.getSelectionSize());
-                *///?} else {
-                /*minecraft.player.getInventory().swapPaint(1);
-                *///?}
+                emulateInGameScroll(1);
                 controller.steamHaptics().ifPresent(h -> h.playTick(
-                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_LEFT,
+                        SteamHapticReports.Output.TRACKPAD_LEFT,
                         0.45f,
                         dev.isxander.controlify.rumble.RumbleSource.INTERACTION
                 ));
             }
+
+            handleInGameTrackpadScroll();
 
             if (!minecraft.player.isSpectator()) {
                 if (ControlifyBindings.DROP_STACK.on(controller).justPressed()) {
@@ -279,6 +267,55 @@ public class InGameInputHandler {
                         RadialItems.createHotbarSave(),
                         Component.translatable("controlify.radial.hotbar_save_hint"),
                         null, null
+                ));
+            }
+        }
+    }
+
+    /**
+     * Emulates a discrete mouse scroll notch via {@link net.minecraft.client.MouseHandler#onScroll},
+     * allowing mods that intercept in-world scroll events (e.g. value boxes, elevator panels, zoom)
+     * to handle the scroll before falling back to vanilla hotbar slot cycling.
+     */
+    private void emulateInGameScroll(int direction) {
+        //? if >=1.21.9 {
+        long windowHandle = minecraft.getWindow().handle();
+        //?} else {
+        /*long windowHandle = minecraft.getWindow().getWindow();
+        *///?}
+        double step = minecraft.options.discreteMouseScroll().get()
+                ? 1.0
+                : 1.0 / Math.max(0.01, minecraft.options.mouseWheelSensitivity().get());
+        ((MouseHandlerAccessor) minecraft.mouseHandler).invokeOnScroll(windowHandle, 0.0, direction * step);
+    }
+
+    private void handleInGameTrackpadScroll() {
+        TouchpadSettings tpSettings = controller.settings().touchpad;
+        if (!tpSettings.scrollEnabled) {
+            return;
+        }
+        var touchpadOpt = controller.touchpad();
+        if (touchpadOpt.isEmpty()) {
+            return;
+        }
+        Touchpads.Touchpad[] pads = touchpadOpt.get().touchpads();
+        if (pads.length < 2) {
+            // Only dedicate the left trackpad to in-world scroll on dual-trackpad controllers
+            return;
+        }
+        Vector2f delta = pads[0].primaryFingerDelta();
+        if (delta.y == 0f) {
+            return;
+        }
+        inGameTrackpadScrollAccum += -delta.y * tpSettings.scrollSensitivity;
+        float notchThreshold = 0.12f;
+        while (Math.abs(inGameTrackpadScrollAccum) >= notchThreshold) {
+            int dir = inGameTrackpadScrollAccum > 0 ? 1 : -1;
+            inGameTrackpadScrollAccum -= dir * notchThreshold;
+            emulateInGameScroll(dir);
+            if (tpSettings.hapticFeedback) {
+                controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                        SteamHapticReports.Output.TRACKPAD_LEFT, 0.35f
                 ));
             }
         }
