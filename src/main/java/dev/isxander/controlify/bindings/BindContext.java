@@ -34,7 +34,8 @@ public record BindContext(Identifier id, Function<Minecraft, Boolean> isApplicab
     public static final BindContext REGULAR_SCREEN = register(
             "regular_screen",
             mc -> mc.screen != null
-                    && !Controlify.instance().virtualMouseHandler().isVirtualMouseEnabled()
+                    && (!Controlify.instance().virtualMouseHandler().isVirtualMouseEnabled()
+                        || Controlify.instance().keyboardOverlay().isOpenFor(mc.screen))
     );
 
     public static final BindContext CONTAINER = register(
@@ -45,6 +46,7 @@ public record BindContext(Identifier id, Function<Minecraft, Boolean> isApplicab
     public static final BindContext V_MOUSE_CURSOR = register(
             "vmouse_cursor",
             mc -> mc.screen != null
+                    && !Controlify.instance().keyboardOverlay().isOpenFor(mc.screen)
                     && ScreenProcessorProvider.provide(mc.screen).virtualMouseBehaviour().hasCursor()
                     && Controlify.instance().virtualMouseHandler().isVirtualMouseEnabled()
     );
@@ -52,6 +54,7 @@ public record BindContext(Identifier id, Function<Minecraft, Boolean> isApplicab
     public static final BindContext V_MOUSE_COMPAT = register(
             "vmouse_compat",
             mc -> mc.screen != null
+                    && !Controlify.instance().keyboardOverlay().isOpenFor(mc.screen)
                     && ScreenProcessorProvider.provide(mc.screen).virtualMouseBehaviour() == VirtualMouseBehaviour.ENABLED
                     && Controlify.instance().virtualMouseHandler().isVirtualMouseEnabled()
     );

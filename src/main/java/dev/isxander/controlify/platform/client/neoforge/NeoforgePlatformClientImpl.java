@@ -13,8 +13,6 @@ import dev.isxander.controlify.platform.neoforge.VanillaKeyMappingHolder;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -23,6 +21,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModLoadingContext;
 import net.neoforged.neoforge.client.event.*;
@@ -106,7 +105,7 @@ public class NeoforgePlatformClientImpl implements PlatformClientUtilImpl {
 
     @Override
     public void registerPostScreenRender(ScreenRenderEvent event) {
-        NeoForge.EVENT_BUS.<ScreenEvent.Render.Post>addListener(e -> {
+        NeoForge.EVENT_BUS.<ScreenEvent.Render.Post>addListener(EventPriority.LOWEST, e -> {
             event.onRender(e.getScreen(), e.getGuiGraphics(), e.getMouseX(), e.getMouseY(), e.getPartialTick());
         });
     }
@@ -136,18 +135,6 @@ public class NeoforgePlatformClientImpl implements PlatformClientUtilImpl {
     @Override
     public CreativeTabHelper createCreativeTabHelper(CreativeModeInventoryScreen creativeScreen) {
         return new NeoforgeCreativeTabHelper(creativeScreen);
-    }
-
-    @Override
-    public void renderScreenWithEvents(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        if (!NeoForge.EVENT_BUS.post(new ScreenEvent.Render.Pre(screen, graphics, mouseX, mouseY, partialTick)).isCanceled()) {
-            //? if >=1.21.10 {
-            screen.renderWithTooltipAndSubtitles(graphics, mouseX, mouseY, partialTick);
-            //?} else {
-            /^screen.renderWithTooltip(graphics, mouseX, mouseY, partialTick);
-            ^///?}
-        }
-        NeoForge.EVENT_BUS.post(new ScreenEvent.Render.Post(screen, graphics, mouseX, mouseY, partialTick));
     }
 
     private IEventBus getModEventBus() {

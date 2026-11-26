@@ -38,6 +38,7 @@ import dev.isxander.controlify.platform.main.PlatformMainUtil;
 import dev.isxander.controlify.platform.network.SidedNetworkApi;
 import dev.isxander.controlify.rumble.RumbleManager;
 import dev.isxander.controlify.screenop.keyboard.KeyboardLayoutManager;
+import dev.isxander.controlify.screenop.keyboard.KeyboardOverlayManager;
 import dev.isxander.controlify.server.*;
 import dev.isxander.controlify.screenop.ScreenProcessorProvider;
 import dev.isxander.controlify.hid.ControllerHIDService;
@@ -79,6 +80,7 @@ public class Controlify implements ControlifyApi {
     private @Nullable InGameInputHandler inGameInputHandler;
     public @Nullable InGameButtonGuide inGameButtonGuide;
     private VirtualMouseHandler virtualMouseHandler;
+    private final KeyboardOverlayManager keyboardOverlay = new KeyboardOverlayManager();
 
     // Asset reloaders / managers
     private InputFontMapper inputFontMapper;
@@ -244,7 +246,8 @@ public class Controlify implements ControlifyApi {
 
         PlatformClientUtil.registerPostScreenRender((screen, graphics, mouseX, mouseY, tickDelta) ->
                 ControlifyApi.get().getCurrentController().ifPresent(controller -> {
-                    if (dev.isxander.controlify.screenop.keyboard.KeyboardOverlayScreen.isRenderingBackgroundScreen()) {
+                    if (keyboardOverlay.isOpenFor(screen)) {
+                        keyboardOverlay.render(graphics, mouseX, mouseY, tickDelta);
                         return;
                     }
                     virtualMouseHandler().renderVirtualMouse(graphics);
@@ -550,7 +553,14 @@ public class Controlify implements ControlifyApi {
 
         if (this.currentInputMode().isController()) {
             if (minecraft.screen != null) {
-                ScreenProcessorProvider.provide(minecraft.screen).onControllerUpdate(controller);
+                if (keyboardOverlay.isOpenFor(minecraft.screen)) {
+                    keyboardOverlay.onControllerUpdate(controller);
+                } else {
+                    keyboardOverlay.close();
+                    ScreenProcessorProvider.provide(minecraft.screen).onControllerUpdate(controller);
+                }
+            } else if (keyboardOverlay.isOpen()) {
+                keyboardOverlay.close();
             }
 
             ControlifyEvents.ACTIVE_CONTROLLER_TICKED.invoke(new ControlifyEvents.ControllerStateUpdate(controller));
@@ -604,6 +614,9 @@ public class Controlify implements ControlifyApi {
         }
 
         this.currentInputMode = newInputMode;
+        if (newInputMode == InputMode.KEYBOARD_MOUSE) {
+            keyboardOverlay.close();
+        }
 
         // Track consecutive input mode switches to prevent softlock
         if (Blaze3D.getTime() - lastInputSwitchTime < 20) {
@@ -672,6 +685,10 @@ public class Controlify implements ControlifyApi {
 
     public VirtualMouseHandler virtualMouseHandler() {
         return virtualMouseHandler;
+    }
+
+    public KeyboardOverlayManager keyboardOverlay() {
+        return keyboardOverlay;
     }
 
     public ControllerHIDService controllerHIDService() {

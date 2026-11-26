@@ -244,11 +244,24 @@ public class KeyboardWidget extends AbstractWidget implements ContainerEventHand
         ControllerStateView now = inputOpt.get().stateNow();
         ControllerStateView prev = inputOpt.get().stateThen();
 
-        if (Minecraft.getInstance().screen instanceof KeyboardOverlayScreen overlay) {
-            if (now.isButtonDown(GamepadInputs.LEFT_STICK_BUTTON) && !prev.isButtonDown(GamepadInputs.LEFT_STICK_BUTTON)) {
+        boolean flipPressed = now.isButtonDown(GamepadInputs.LEFT_STICK_BUTTON) && !prev.isButtonDown(GamepadInputs.LEFT_STICK_BUTTON);
+        boolean dockPressed = now.isButtonDown(GamepadInputs.RIGHT_STICK_BUTTON) && !prev.isButtonDown(GamepadInputs.RIGHT_STICK_BUTTON);
+        if (!flipPressed && !dockPressed) return;
+
+        KeyboardOverlayManager overlayManager = Controlify.instance().keyboardOverlay();
+        if (overlayManager.isOpen()) {
+            if (flipPressed) {
+                overlayManager.toggleVerticalDock();
+                controller.playNavigateHaptic();
+            } else {
+                overlayManager.cycleHorizontalDock();
+                controller.playNavigateHaptic();
+            }
+        } else if (Minecraft.getInstance().screen instanceof KeyboardOverlayScreen overlay) {
+            if (flipPressed) {
                 overlay.toggleVerticalDock();
                 controller.playNavigateHaptic();
-            } else if (now.isButtonDown(GamepadInputs.RIGHT_STICK_BUTTON) && !prev.isButtonDown(GamepadInputs.RIGHT_STICK_BUTTON)) {
+            } else {
                 overlay.cycleHorizontalDock();
                 controller.playNavigateHaptic();
             }

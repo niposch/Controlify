@@ -242,6 +242,21 @@ public class VirtualMouseHandler {
         }
     }
 
+    /** Releases any held simulated mouse buttons before pausing virtual mouse (e.g. opening keyboard overlay). */
+    public void releaseSimulatedButtons() {
+        if (this.activeTouchpadMouseButton != -1) {
+            int btn = this.activeTouchpadMouseButton;
+            this.activeTouchpadMouseButton = -1;
+            this.simulateMousePress(btn, InputConstants.RELEASE, 0);
+        }
+        if (minecraft.mouseHandler.isLeftPressed()) {
+            this.simulateMousePress(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE, 0);
+        }
+        if (minecraft.mouseHandler.isRightPressed()) {
+            this.simulateMousePress(InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE, 0);
+        }
+    }
+
     public void handleScroll(ControllerEntity controller) {
         scrollY += ControlifyBindings.VMOUSE_SCROLL_UP.on(controller).analogueNow()
                    - ControlifyBindings.VMOUSE_SCROLL_DOWN.on(controller).analogueNow();

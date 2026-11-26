@@ -305,7 +305,7 @@ public class ScreenProcessor<T extends Screen> {
                     KeyboardOverlayScreen.KeyboardPositioner positioner
             ) -> {
                 if (controller.settings().generic.keyboard.showOnScreenKeyboard) {
-                    new KeyboardOverlayScreen(screen, layout, inputTarget, positioner).openSilently(minecraft);
+                    Controlify.instance().keyboardOverlay().open(screen, layout, inputTarget, positioner);
                 }
                 return true;
             }

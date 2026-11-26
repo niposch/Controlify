@@ -6,8 +6,6 @@ import dev.isxander.controlify.platform.client.events.ScreenRenderEvent;
 import dev.isxander.controlify.platform.client.events.TickEvent;
 import dev.isxander.controlify.platform.client.resource.ControlifyReloadListener;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -71,10 +69,6 @@ public final class PlatformClientUtil {
 
     public static CreativeTabHelper createCreativeTabHelper(CreativeModeInventoryScreen creativeScreen) {
         return IMPL.createCreativeTabHelper(creativeScreen);
-    }
-
-    public static void renderScreenWithEvents(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        IMPL.renderScreenWithEvents(screen, graphics, mouseX, mouseY, partialTick);
     }
 
     private PlatformClientUtil() {

@@ -65,6 +65,7 @@ public abstract class EditBoxMixin extends AbstractWidget implements ComponentPr
                 && controller.settings().generic.guide.showScreenGuides
                 && ControlifyApi.get().currentInputMode().isController()
                 && !(Minecraft.getInstance().screen instanceof KeyboardOverlayScreen)
+                && !dev.isxander.controlify.Controlify.instance().keyboardOverlay().isOpen()
                 && processor.getKeyboardBehaviour() instanceof ComponentKeyboardBehaviour.Handled
             ) {
                 int textX = this.getX() + (this.isBordered() ? 2 : 0) + 2;

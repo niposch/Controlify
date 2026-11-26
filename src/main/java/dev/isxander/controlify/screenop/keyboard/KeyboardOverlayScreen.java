@@ -2,7 +2,6 @@ package dev.isxander.controlify.screenop.keyboard;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.isxander.controlify.Controlify;
-import dev.isxander.controlify.platform.client.PlatformClientUtil;
 import dev.isxander.controlify.utils.render.CGuiPose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -26,44 +25,14 @@ import java.util.function.Supplier;
  * this mixin prevents calling removed() on the underlying screen when this overlay is presented, since it will be restored
  */
 public class KeyboardOverlayScreen extends Screen {
-    private static boolean renderingBackgroundScreen = false;
-
     private final Screen backgroundScreen;
     private final KeyboardLayoutWithId initialKeyboardLayout;
-    private final InputTarget rawInputTarget;
     private final InputTarget inputTarget;
     private final KeyboardPositioner keyboardPositioner;
 
     private KeyboardWidget keyboardWidget;
     private boolean flipVertical = false;
     private int horizontalDock = 0; // 0 = auto, -1 = left, 1 = right
-
-    public static boolean isRenderingBackgroundScreen() {
-        return renderingBackgroundScreen;
-    }
-
-    public Screen backgroundScreen() {
-        return this.backgroundScreen;
-    }
-
-    /**
-     * Opens this keyboard overlay without invoking {@link Minecraft#setScreen(Screen)} or firing
-     * screen init/open events, so container overlays like JEI/EMI remain active and visible.
-     */
-    public void openSilently(Minecraft mc) {
-        this.minecraft = mc;
-        this.font = mc.font;
-        this.width = mc.getWindow().getGuiScaledWidth();
-        this.height = mc.getWindow().getGuiScaledHeight();
-        if (this.rawInputTarget instanceof dev.isxander.controlify.screenop.compat.vanilla.EditBoxComponentProcessor.EditBoxInputTarget editBoxTarget) {
-            editBoxTarget.focusIn(this.backgroundScreen);
-        }
-        this.clearWidgets();
-        this.init();
-        mc.screen = this;
-        mc.noRender = false;
-        Controlify.instance().virtualMouseHandler().onScreenChanged();
-    }
 
     public KeyboardOverlayScreen(
             Screen backgroundScreen,
@@ -74,7 +43,6 @@ public class KeyboardOverlayScreen extends Screen {
         super(backgroundScreen.getTitle());
         this.backgroundScreen = backgroundScreen;
         this.initialKeyboardLayout = initialKeyboardLayout;
-        this.rawInputTarget = inputTarget;
         this.inputTarget = new WrappedInputTarget(inputTarget);
         this.keyboardPositioner = keyboardPositioner;
     }
@@ -148,51 +116,20 @@ public class KeyboardOverlayScreen extends Screen {
     @Override
     protected void repositionElements() {
         super.repositionElements();
-        Screen prevScreen = this.minecraft.screen;
-        this.minecraft.screen = this.backgroundScreen;
-        try {
-            this.backgroundScreen.init(width, height);
-        } finally {
-            this.minecraft.screen = prevScreen;
-        }
+        this.backgroundScreen.init(width, height);
     }
     //?} else {
     /*@Override
     public void resize(Minecraft minecraft, int width, int height) {
-        Screen prevScreen = minecraft.screen;
-        minecraft.screen = this.backgroundScreen;
-        try {
-            this.backgroundScreen.resize(minecraft, width, height);
-        } finally {
-            minecraft.screen = prevScreen;
-        }
-        this.minecraft = minecraft;
-        this.font = minecraft.font;
-        this.width = width;
-        this.height = height;
-        repositionKeyboardWidget();
+        this.backgroundScreen.resize(minecraft, width, height);
+        super.resize(minecraft, width, height);
     }
     *///?}
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        boolean hoveringKeyboard = this.keyboardWidget != null && this.keyboardWidget.isMouseOver(mouseX, mouseY);
-        int bgMouseX = hoveringKeyboard ? -1 : mouseX;
-        int bgMouseY = hoveringKeyboard ? -1 : mouseY;
-
         var pose = CGuiPose.ofPush(guiGraphics);
-        Screen prevScreen = this.minecraft.screen;
-        renderingBackgroundScreen = true;
-        this.minecraft.screen = this.backgroundScreen;
-        try {
-            PlatformClientUtil.renderScreenWithEvents(this.backgroundScreen, guiGraphics, bgMouseX, bgMouseY, partialTick);
-        } finally {
-            this.minecraft.screen = prevScreen;
-            renderingBackgroundScreen = false;
-        }
-        //? if <1.21.6 {
-        /*guiGraphics.flush();
-        *///?}
+        this.backgroundScreen.render(guiGraphics, mouseX, mouseY, partialTick);
         pose.nextLayer(1000f);
         super.render(guiGraphics, mouseX, mouseY, partialTick);
         pose.pop();
@@ -200,7 +137,9 @@ public class KeyboardOverlayScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        // Background screen renders its own background (and mod overlays) inside render(...)
+        // above render(..) call called renderBackground pre 1.21.6 which renders background twice
+        //? if >=1.21.6
+        this.backgroundScreen.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
     }
 
     @Override
@@ -208,15 +147,7 @@ public class KeyboardOverlayScreen extends Screen {
         if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
             return true;
         } else {
-            Screen prevScreen = this.minecraft.screen;
-            this.minecraft.screen = this.backgroundScreen;
-            try {
-                return this.backgroundScreen.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-            } finally {
-                if (this.minecraft.screen == this.backgroundScreen) {
-                    this.minecraft.screen = prevScreen;
-                }
-            }
+            return this.backgroundScreen.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
         }
     }
 
@@ -226,21 +157,12 @@ public class KeyboardOverlayScreen extends Screen {
         if (super.mouseClicked(mouseButtonEvent, doubleClick)) {
             return true;
         } else {
-            Screen prevScreen = this.minecraft.screen;
-            this.minecraft.screen = this.backgroundScreen;
-            boolean handled;
-            try {
-                handled = this.backgroundScreen.mouseClicked(mouseButtonEvent, doubleClick);
-            } finally {
-                if (this.minecraft.screen == this.backgroundScreen) {
-                    this.minecraft.screen = prevScreen;
-                }
-            }
-            if (handled && this.minecraft.screen == this) {
+            if (this.backgroundScreen.mouseClicked(mouseButtonEvent, doubleClick)) {
                 onClose();
+                return true;
             }
-            return handled;
         }
+        return false;
     }
     //?} else {
     /*@Override
@@ -248,35 +170,19 @@ public class KeyboardOverlayScreen extends Screen {
         if (super.mouseClicked(x, y, button)) {
             return true;
         } else {
-            Screen prevScreen = this.minecraft.screen;
-            this.minecraft.screen = this.backgroundScreen;
-            boolean handled;
-            try {
-                handled = this.backgroundScreen.mouseClicked(x, y, button);
-            } finally {
-                if (this.minecraft.screen == this.backgroundScreen) {
-                    this.minecraft.screen = prevScreen;
-                }
-            }
-            if (handled && this.minecraft.screen == this) {
+            if (this.backgroundScreen.mouseClicked(x, y, button)) {
                 onClose();
+                return true;
             }
-            return handled;
         }
+
+        return false;
     }
     *///?}
 
     @Override
     public void tick() {
-        Screen prevScreen = this.minecraft.screen;
-        this.minecraft.screen = this.backgroundScreen;
-        try {
-            this.backgroundScreen.tick();
-        } finally {
-            if (this.minecraft.screen == this.backgroundScreen) {
-                this.minecraft.screen = prevScreen;
-            }
-        }
+        this.backgroundScreen.tick();
         super.tick();
     }
 
