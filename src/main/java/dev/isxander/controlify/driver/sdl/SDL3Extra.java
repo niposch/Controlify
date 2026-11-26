@@ -3,6 +3,8 @@ package dev.isxander.controlify.driver.sdl;
 import com.sun.jna.Function;
 import com.sun.jna.NativeLibrary;
 import com.sun.jna.Pointer;
+import com.sun.jna.ptr.ByteByReference;
+import com.sun.jna.ptr.FloatByReference;
 import dev.isxander.controlify.utils.CUtil;
 import dev.isxander.controlify.utils.log.ControlifyLogger;
 import dev.isxander.sdl3java.api.gamepad.SDL_Gamepad;
@@ -11,7 +13,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Extra SDL3 native bindings for features introduced after libsdl4j's 3.2.18 target
- * (such as Steam Controller 2026 / Triton capacitive touch sensors and hint/env overrides).
+ * (Steam Controller 2026 / Triton capacitive touch sensors, hint/env overrides) and
+ * C99-{@code bool}-safe wrappers for gamepad rumble, effects, and touchpad finger polling.
  * <p>
  * All C99 {@code bool} return values are read as {@code byte} to avoid garbage in upper
  * register bits on x86_64/aarch64.
@@ -30,13 +33,23 @@ public final class SDL3Extra {
     public static final String SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES = "SDL_GAMECONTROLLER_IGNORE_DEVICES";
     public static final int SDL_HINT_OVERRIDE = 2;
 
+    private static volatile String loadedLibraryPath = SdlNativeLibraryLoader.SDL_LIBRARY_NAME;
     private static volatile boolean initialized = false;
     private static @Nullable Function fnGamepadHasCapSense;
     private static @Nullable Function fnGetGamepadCapSense;
     private static @Nullable Function fnSetHintWithPriority;
     private static @Nullable Function fnUnsetenvUnsafe;
+    private static @Nullable Function fnSendGamepadEffect;
+    private static @Nullable Function fnRumbleGamepad;
+    private static @Nullable Function fnRumbleGamepadTriggers;
+    private static @Nullable Function fnGetGamepadTouchpadFinger;
 
     private SDL3Extra() {
+    }
+
+    public static synchronized void setLoadedLibraryPath(String libraryPath) {
+        loadedLibraryPath = libraryPath;
+        initialized = false;
     }
 
     private static synchronized void ensureInitialized() {
@@ -45,13 +58,17 @@ public final class SDL3Extra {
         }
         initialized = true;
         try {
-            NativeLibrary lib = NativeLibrary.getInstance(SdlNativeLibraryLoader.SDL_LIBRARY_NAME);
+            NativeLibrary lib = NativeLibrary.getInstance(loadedLibraryPath);
             fnGamepadHasCapSense = findFunction(lib, "SDL_GamepadHasCapSense");
             fnGetGamepadCapSense = findFunction(lib, "SDL_GetGamepadCapSense");
             fnSetHintWithPriority = findFunction(lib, "SDL_SetHintWithPriority");
             fnUnsetenvUnsafe = findFunction(lib, "SDL_unsetenv_unsafe");
+            fnSendGamepadEffect = findFunction(lib, "SDL_SendGamepadEffect");
+            fnRumbleGamepad = findFunction(lib, "SDL_RumbleGamepad");
+            fnRumbleGamepadTriggers = findFunction(lib, "SDL_RumbleGamepadTriggers");
+            fnGetGamepadTouchpadFinger = findFunction(lib, "SDL_GetGamepadTouchpadFinger");
         } catch (Throwable t) {
-            LOGGER.warn("Failed to resolve extra SDL3 functions", t);
+            LOGGER.warn("Failed to resolve extra SDL3 functions from {}", loadedLibraryPath, t);
         }
     }
 
@@ -102,5 +119,52 @@ public final class SDL3Extra {
             return -1;
         }
         return (int) fnUnsetenvUnsafe.invoke(Integer.class, new Object[]{ name });
+    }
+
+    public static boolean SDL_SendGamepadEffect(SDL_Gamepad gamepad, Pointer data, int size) {
+        ensureInitialized();
+        if (fnSendGamepadEffect == null || gamepad == null) {
+            return false;
+        }
+        byte result = (byte) fnSendGamepadEffect.invoke(Byte.class, new Object[]{ gamepad.getPointer(), data, size });
+        return result != 0;
+    }
+
+    public static boolean SDL_RumbleGamepad(SDL_Gamepad gamepad, short lowFreq, short highFreq, int durationMs) {
+        ensureInitialized();
+        if (fnRumbleGamepad == null || gamepad == null) {
+            return false;
+        }
+        byte result = (byte) fnRumbleGamepad.invoke(Byte.class, new Object[]{ gamepad.getPointer(), lowFreq, highFreq, durationMs });
+        return result != 0;
+    }
+
+    public static boolean SDL_RumbleGamepadTriggers(SDL_Gamepad gamepad, short left, short right, int durationMs) {
+        ensureInitialized();
+        if (fnRumbleGamepadTriggers == null || gamepad == null) {
+            return false;
+        }
+        byte result = (byte) fnRumbleGamepadTriggers.invoke(Byte.class, new Object[]{ gamepad.getPointer(), left, right, durationMs });
+        return result != 0;
+    }
+
+    public static boolean SDL_GetGamepadTouchpadFinger(
+            SDL_Gamepad gamepad,
+            int touchpad,
+            int finger,
+            ByteByReference down,
+            FloatByReference x,
+            FloatByReference y,
+            FloatByReference pressure
+    ) {
+        ensureInitialized();
+        if (fnGetGamepadTouchpadFinger == null || gamepad == null) {
+            return false;
+        }
+        byte result = (byte) fnGetGamepadTouchpadFinger.invoke(
+                Byte.class,
+                new Object[]{ gamepad.getPointer(), touchpad, finger, down, x, y, pressure }
+        );
+        return result != 0;
     }
 }

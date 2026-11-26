@@ -83,6 +83,11 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         }
         this.supportedCapSensors = Set.copyOf(capSensors);
         this.supportedHardwareCapSenseIndices = hwCapSense.stream().mapToInt(Integer::intValue).toArray();
+
+        logger.log(
+                "SDL3 Gamepad capabilities: touchpads={}, gyro={}, accel={}, capsense={}, rumble={}",
+                this.numTouchpads, this.isGryoSupported, this.isAccelSupported, this.supportedCapSensors, this.isRumbleSupported
+        );
     }
 
     private static Identifier capSenseIdForIndex(int index) {
@@ -262,9 +267,9 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
                 var y = new FloatByReference();
                 var pressure = new FloatByReference();
 
-                if (!SDL_GetGamepadTouchpadFinger(ptrController, touchpadIdx, fingerIdx, fingerState, x, y, pressure)) {
+                if (!SDL3Extra.SDL_GetGamepadTouchpadFinger(ptrController, touchpadIdx, fingerIdx, fingerState, x, y, pressure)) {
                     CUtil.LOGGER.error("Failed to fetch touchpad finger: {}", SDL_GetError());
-                } else if (fingerState.getValue() == 1) {
+                } else if (fingerState.getValue() != 0) {
                     fingers.add(
                             new Touchpads.Finger(
                                     fingerIdx,
@@ -322,12 +327,12 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
 
     @Override
     protected boolean SDL_RumbleController(SDL_Gamepad ptrController, float strong, float weak, int durationMs) {
-        return SDL_RumbleGamepad(ptrController, (char) (strong * 0xFFFF), (char) (weak * 0xFFFF), durationMs);
+        return SDL3Extra.SDL_RumbleGamepad(ptrController, (short) (strong * 0xFFFF), (short) (weak * 0xFFFF), durationMs);
     }
 
     @Override
     protected boolean SDL_RumbleControllerTriggers(SDL_Gamepad ptrController, float left, float right, int durationMs) {
-        return SDL_RumbleGamepadTriggers(ptrController, (char) (left * 0xFFFF), (char) (right * 0xFFFF), durationMs);
+        return SDL3Extra.SDL_RumbleGamepadTriggers(ptrController, (short) (left * 0xFFFF), (short) (right * 0xFFFF), durationMs);
     }
 
     @Override
@@ -337,7 +342,7 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
 
     @Override
     protected boolean SDL_SendControllerEffect(SDL_Gamepad ptrController, Pointer effect, int size) {
-        return SDL_SendGamepadEffect(ptrController, effect, size);
+        return SDL3Extra.SDL_SendGamepadEffect(ptrController, effect, size);
     }
 
     @Override
