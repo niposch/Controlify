@@ -150,6 +150,7 @@ val nativeTargets = listOf(
     NativeTarget(classifier = "macos-aarch64", fileExtension = "dylib", jnaPrefix = "darwin-aarch64/", fileName = "libSDL3", configurationName = "offlineNativeMacArm"),
     NativeTarget(classifier = "macos-x86_64", fileExtension = "dylib", jnaPrefix = "darwin-x86-64/", fileName = "libSDL3", configurationName = "offlineNativeMacIntel"),
     NativeTarget(classifier = "windows-x86_64", fileExtension = "dll", jnaPrefix = "win32-x86-64/", fileName = "SDL3", configurationName = "offlineNativeWinX86_64"),
+    NativeTarget(classifier = "windows-aarch64", fileExtension = "dll", jnaPrefix = "win32-aarch64/", fileName = "SDL3", configurationName = "offlineNativeWinAarch64"),
 )
 
 // Create configurations
@@ -157,12 +158,18 @@ val nativeConfigurations = nativeTargets.associate { target ->
     target.configurationName to configurations.create(target.configurationName)
 }
 val nativeHashConfiguration: Configuration = configurations.create("nativeHashes")
+val steamworksNativesConfiguration: Configuration = configurations.create("steamworksNatives") {
+    isTransitive = false
+}
 
 nativeTargets.forEach { target ->
     dependencies {
-        nativeConfigurations[target.configurationName]!!("dev.isxander:libsdl4j-natives:${property("deps.sdl3Target")}:${target.classifier}@${target.fileExtension}")
-        nativeHashConfiguration("dev.isxander:libsdl4j-natives:${property("deps.sdl3Target")}:${target.classifier}@${target.fileExtension}.md5")
+        nativeConfigurations[target.configurationName]!!("dev.isxander.sdl:sdl-natives:${property("deps.sdlNatives")}:${target.classifier}@${target.fileExtension}")
+        nativeHashConfiguration("dev.isxander.sdl:sdl-natives:${property("deps.sdlNatives")}:${target.classifier}@${target.fileExtension}.md5")
     }
+}
+dependencies {
+    steamworksNativesConfiguration("dev.isxander.steam:controlify-steamworks:${property("deps.steamworks")}")
 }
 
 val prepareNatives = tasks.register<Sync>("prepareNativeResources") {
@@ -178,6 +185,10 @@ val prepareNatives = tasks.register<Sync>("prepareNativeResources") {
     }
     from(configurations.named("nativeHashes")) {
         into("sdl3-hashes/")
+    }
+    from(configurations.named("steamworksNatives").map { cfg -> cfg.map { zipTree(it) } }) {
+        include("win64/steam_api64.dll", "linux64/libsteam_api.so", "linuxarm64/libsteam_api.so", "osx/libsteam_api.dylib")
+        into("steamworks-natives/")
     }
 }
 

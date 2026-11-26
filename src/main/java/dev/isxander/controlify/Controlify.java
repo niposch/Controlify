@@ -24,6 +24,7 @@ import dev.isxander.controlify.controllermanager.ControllerManager;
 import dev.isxander.controlify.controllermanager.GLFWControllerManager;
 import dev.isxander.controlify.controllermanager.SDLControllerManager;
 import dev.isxander.controlify.driver.sdl.SDLNativesLoader;
+import dev.isxander.controlify.driver.steam.SteamHelper;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckMode;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckUtil;
 import dev.isxander.controlify.font.InputFontMapper;
@@ -246,6 +247,10 @@ public class Controlify implements ControlifyApi {
                     virtualMouseHandler().renderVirtualMouse(graphics);
                     ScreenProcessorProvider.provide(screen).render(controller, graphics, tickDelta);
                 }));
+
+        if (this.config().getSettings().globalSettings().initialiseSteamApi) {
+            SteamHelper.initializeSteam();
+        }
 
         boolean loadedSDL = SDLNativesLoader.tryLoad();
         try {

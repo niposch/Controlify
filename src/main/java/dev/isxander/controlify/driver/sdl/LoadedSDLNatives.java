@@ -29,6 +29,7 @@ public class LoadedSDLNatives {
         }
         hasAttemptedLoad = true;
 
+        SDL_SetHint(SDL3Extra.SDL_HINT_JOYSTICK_GAMEINPUT, "1");
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "1");
         SDL_SetHint(SDL_HINT_JOYSTICK_ENHANCED_REPORTS, "1");
         SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
@@ -36,11 +37,17 @@ public class LoadedSDLNatives {
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         SDL_SetHint(SDL_HINT_JOYSTICK_LINUX_DEADZONES, "1");
 
+        // Steam sets these if the game is launched via the client so the game sees Steam Input
+        // instead of the raw device. Override them so SDL opens Steam hardware natively.
+        SDL3Extra.SDL_SetHintWithPriority(SDL3Extra.SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, "", SDL3Extra.SDL_HINT_OVERRIDE);
+        SDL3Extra.SDL_unsetenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD");
+
         SdlVersionRecord nativesVersion = SdlVersionRecord.fromPacked(SDL_GetVersion());
         SdlVersionRecord javaVersion = SDL_GetJavaBindingsVersion();
-        logger.log("Loading SDL3 version: {}. Java bindings targeting: {}", nativesVersion, javaVersion);
-        if (!nativesVersion.equals(javaVersion)) {
-            logger.warn("SDL3 NATIVE LIBRARY VERSION MISMATCH! Java bindings are targeting a different version of SDL3 than the loaded native library. This may cause issues.");
+        logger.log("Loading SDL3 version: {}. Base Java bindings targeting: {}", nativesVersion, javaVersion);
+        if (nativesVersion.major() < javaVersion.major()
+                || (nativesVersion.major() == javaVersion.major() && nativesVersion.minor() < javaVersion.minor())) {
+            logger.warn("SDL3 NATIVE LIBRARY IS OLDER THAN EXPECTED! Loaded {} but expected at least {}. This may cause issues.", nativesVersion, javaVersion);
         }
 
         // initialise SDL with just joystick and gamecontroller subsystems
