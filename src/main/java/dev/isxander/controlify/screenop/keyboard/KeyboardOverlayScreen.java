@@ -31,6 +31,8 @@ public class KeyboardOverlayScreen extends Screen {
     private final KeyboardPositioner keyboardPositioner;
 
     private KeyboardWidget keyboardWidget;
+    private boolean flipVertical = false;
+    private int horizontalDock = 0; // 0 = auto, -1 = left, 1 = right
 
     public KeyboardOverlayScreen(
             Screen backgroundScreen,
@@ -51,7 +53,7 @@ public class KeyboardOverlayScreen extends Screen {
                 ? Controlify.instance().keyboardLayoutManager().getLayout(this.keyboardWidget.getCurrentLayoutId())
                 : this.initialKeyboardLayout;
 
-        ScreenRectangle keyboardRect = this.keyboardPositioner.positionKeyboard(this.width, this.height);
+        ScreenRectangle keyboardRect = applyDockOverrides(this.keyboardPositioner.positionKeyboard(this.width, this.height));
 
         this.keyboardWidget = this.addRenderableWidget(
                 new KeyboardWidget(
@@ -63,6 +65,51 @@ public class KeyboardOverlayScreen extends Screen {
                         this.inputTarget
                 )
         );
+        this.setFocused(this.keyboardWidget);
+    }
+
+    public void toggleVerticalDock() {
+        this.flipVertical = !this.flipVertical;
+        repositionKeyboardWidget();
+    }
+
+    public void cycleHorizontalDock() {
+        this.horizontalDock = switch (this.horizontalDock) {
+            case 0 -> -1;
+            case -1 -> 1;
+            default -> 0;
+        };
+        repositionKeyboardWidget();
+    }
+
+    private void repositionKeyboardWidget() {
+        if (this.keyboardWidget == null) return;
+        KeyboardLayoutWithId layout = Controlify.instance().keyboardLayoutManager().getLayout(this.keyboardWidget.getCurrentLayoutId());
+        ScreenRectangle rect = applyDockOverrides(this.keyboardPositioner.positionKeyboard(this.width, this.height));
+        this.removeWidget(this.keyboardWidget);
+        this.keyboardWidget = this.addRenderableWidget(
+                new KeyboardWidget(rect.left(), rect.top(), rect.width(), rect.height(), layout, this.inputTarget)
+        );
+        this.setFocused(this.keyboardWidget);
+    }
+
+    private ScreenRectangle applyDockOverrides(ScreenRectangle rect) {
+        int left = rect.left();
+        int top = rect.top();
+        int w = rect.width();
+        int h = rect.height();
+        int margin = 4;
+
+        if (flipVertical) {
+            boolean currentlyBottom = top + h / 2 >= this.height / 2;
+            top = currentlyBottom ? margin : Math.max(margin, this.height - h - margin);
+        }
+        if (horizontalDock == -1) {
+            left = margin;
+        } else if (horizontalDock == 1) {
+            left = Math.max(margin, this.width - w - margin);
+        }
+        return new ScreenRectangle(left, top, w, h);
     }
 
     //? if >=1.21.11 {

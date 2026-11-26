@@ -39,6 +39,7 @@ public class KeyWidget extends AbstractWidget implements ComponentProcessor, Scr
     private final HoldRepeatHelper holdRepeatHelper;
 
     private boolean buttonPressed, mousePressed;
+    private int trackpadPressTicks;
 
     private final int renderScale;
     private final int renderWidth, renderHeight;
@@ -254,10 +255,26 @@ public class KeyWidget extends AbstractWidget implements ComponentProcessor, Scr
         return this.key.getFunction(this.keyboard.isShifted());
     }
 
+    /** Invoked by dual-trackpad touch typing (LT/RT or pad click). */
+    public void pressFromTrackpad() {
+        if (!this.supportsAction()) {
+            return;
+        }
+        this.trackpadPressTicks = 3;
+        onPress();
+    }
+
+    public void tickTrackpadPress() {
+        if (this.trackpadPressTicks > 0) {
+            this.trackpadPressTicks--;
+        }
+    }
+
     public boolean isVisuallyPressed() {
         return this.buttonPressed
                 || this.shortcutPressed
                 || this.mousePressed
+                || this.trackpadPressTicks > 0
                 || this.isShiftKeyAndShifting()
                 || this.isShiftLockKeyAndShiftLocked();
     }

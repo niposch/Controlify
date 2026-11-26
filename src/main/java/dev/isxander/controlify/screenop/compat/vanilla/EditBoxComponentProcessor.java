@@ -23,9 +23,11 @@ public class EditBoxComponentProcessor implements ComponentProcessor {
         this.screenHeight = screenHeight;
         this.keyboardLayout = KeyboardLayouts.simple();
         this.inputTarget = new EditBoxInputTarget(editBox);
+        int kbWidth = Math.min((int) (screenWidth * 0.52f), 280);
+        int kbHeight = Math.min((int) (screenHeight * 0.30f), 110);
         this.positioner = KeyboardOverlayScreen.aboveOrBelowWidgetPositioner(
-                (int) (screenWidth * 0.8f), (int) (screenHeight * 0.4f),
-                1,
+                kbWidth, kbHeight,
+                4,
                 editBox::getRectangle
         );
         this.keyboardBehaviour = createBehaviourWithLayout();
