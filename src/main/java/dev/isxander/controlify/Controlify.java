@@ -244,6 +244,9 @@ public class Controlify implements ControlifyApi {
 
         PlatformClientUtil.registerPostScreenRender((screen, graphics, mouseX, mouseY, tickDelta) ->
                 ControlifyApi.get().getCurrentController().ifPresent(controller -> {
+                    if (dev.isxander.controlify.screenop.keyboard.KeyboardOverlayScreen.isRenderingBackgroundScreen()) {
+                        return;
+                    }
                     virtualMouseHandler().renderVirtualMouse(graphics);
                     ScreenProcessorProvider.provide(screen).render(controller, graphics, tickDelta);
                 }));

@@ -6,6 +6,9 @@ import dev.isxander.controlify.screenop.ScreenProcessor;
 import dev.isxander.controlify.screenop.keyboard.*;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
 
 public class EditBoxComponentProcessor implements ComponentProcessor {
 
@@ -76,6 +79,23 @@ public class EditBoxComponentProcessor implements ComponentProcessor {
 
     public record EditBoxInputTarget(EditBox editBox) implements InputTarget {
 
+        public void focusIn(Screen backgroundScreen) {
+            if (isChildOf(backgroundScreen, this.editBox)) {
+                if (backgroundScreen.getFocused() != this.editBox) {
+                    backgroundScreen.setFocused(this.editBox);
+                }
+            }
+            this.editBox.setFocused(true);
+        }
+
+        private static boolean isChildOf(ContainerEventHandler container, GuiEventListener target) {
+            for (GuiEventListener child : container.children()) {
+                if (child == target) return true;
+                if (child instanceof ContainerEventHandler nested && isChildOf(nested, target)) return true;
+            }
+            return false;
+        }
+
         @Override
         public boolean supportsCharInput() {
             return true;
@@ -83,6 +103,46 @@ public class EditBoxComponentProcessor implements ComponentProcessor {
 
         @Override
         public boolean acceptChar(char ch, int modifiers) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen instanceof KeyboardOverlayScreen overlay) {
+                Screen bg = overlay.backgroundScreen();
+                Screen prevScreen = mc.screen;
+                mc.screen = bg;
+                try {
+                    if (isChildOf(bg, this.editBox)) {
+                        if (bg.getFocused() != this.editBox) {
+                            bg.setFocused(this.editBox);
+                        }
+                        this.editBox.setFocused(true);
+                        String before = this.editBox.getValue();
+                        int cursorBefore = this.editBox.getCursorPosition();
+                        //? if >=1.21.9 {
+                        boolean handled = bg.charTyped(new net.minecraft.client.input.CharacterEvent(ch, modifiers));
+                        if (!handled && this.editBox.getValue().equals(before) && this.editBox.getCursorPosition() == cursorBefore) {
+                            this.editBox.charTyped(new net.minecraft.client.input.CharacterEvent(ch, modifiers));
+                        }
+                        //?} else {
+                        /*boolean handled = bg.charTyped(ch, modifiers);
+                        if (!handled && this.editBox.getValue().equals(before) && this.editBox.getCursorPosition() == cursorBefore) {
+                            this.editBox.charTyped(ch, modifiers);
+                        }
+                        *///?}
+                    } else {
+                        this.editBox.setFocused(true);
+                        //? if >=1.21.9 {
+                        this.editBox.charTyped(new net.minecraft.client.input.CharacterEvent(ch, modifiers));
+                        //?} else {
+                        /*this.editBox.charTyped(ch, modifiers);
+                        *///?}
+                    }
+                } finally {
+                    if (mc.screen == bg) {
+                        mc.screen = prevScreen;
+                    }
+                }
+                return true;
+            }
+            this.editBox.setFocused(true);
             //? if >=1.21.9 {
             this.editBox.charTyped(new net.minecraft.client.input.CharacterEvent(ch, modifiers));
             //?} else {
@@ -98,6 +158,46 @@ public class EditBoxComponentProcessor implements ComponentProcessor {
 
         @Override
         public boolean acceptKeyCode(int keycode, int scancode, int modifiers) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen instanceof KeyboardOverlayScreen overlay) {
+                Screen bg = overlay.backgroundScreen();
+                Screen prevScreen = mc.screen;
+                mc.screen = bg;
+                try {
+                    if (isChildOf(bg, this.editBox)) {
+                        if (bg.getFocused() != this.editBox) {
+                            bg.setFocused(this.editBox);
+                        }
+                        this.editBox.setFocused(true);
+                        String before = this.editBox.getValue();
+                        int cursorBefore = this.editBox.getCursorPosition();
+                        //? if >=1.21.9 {
+                        boolean handled = bg.keyPressed(new net.minecraft.client.input.KeyEvent(keycode, scancode, modifiers));
+                        if (!handled && this.editBox.getValue().equals(before) && this.editBox.getCursorPosition() == cursorBefore) {
+                            this.editBox.keyPressed(new net.minecraft.client.input.KeyEvent(keycode, scancode, modifiers));
+                        }
+                        //?} else {
+                        /*boolean handled = bg.keyPressed(keycode, scancode, modifiers);
+                        if (!handled && this.editBox.getValue().equals(before) && this.editBox.getCursorPosition() == cursorBefore) {
+                            this.editBox.keyPressed(keycode, scancode, modifiers);
+                        }
+                        *///?}
+                    } else {
+                        this.editBox.setFocused(true);
+                        //? if >=1.21.9 {
+                        this.editBox.keyPressed(new net.minecraft.client.input.KeyEvent(keycode, scancode, modifiers));
+                        //?} else {
+                        /*this.editBox.keyPressed(keycode, scancode, modifiers);
+                        *///?}
+                    }
+                } finally {
+                    if (mc.screen == bg) {
+                        mc.screen = prevScreen;
+                    }
+                }
+                return true;
+            }
+            this.editBox.setFocused(true);
             //? if >=1.21.9 {
             this.editBox.keyPressed(new net.minecraft.client.input.KeyEvent(keycode, scancode, modifiers));
             //?} else {

@@ -3,6 +3,8 @@ package dev.isxander.controlify.platform.client;
 import dev.isxander.controlify.platform.client.events.*;
 import dev.isxander.controlify.platform.client.resource.ControlifyReloadListener;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -39,4 +41,6 @@ public interface PlatformClientUtilImpl {
     );
 
     CreativeTabHelper createCreativeTabHelper(CreativeModeInventoryScreen creativeScreen);
+
+    void renderScreenWithEvents(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick);
 }

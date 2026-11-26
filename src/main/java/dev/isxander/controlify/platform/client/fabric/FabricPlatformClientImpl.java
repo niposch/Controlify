@@ -20,6 +20,8 @@ import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
@@ -122,6 +124,17 @@ public class FabricPlatformClientImpl implements PlatformClientUtilImpl {
     @Override
     public CreativeTabHelper createCreativeTabHelper(CreativeModeInventoryScreen creativeScreen) {
         return new FAPIApiCreativeTabHelper(creativeScreen);
+    }
+
+    @Override
+    public void renderScreenWithEvents(Screen screen, GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        ScreenEvents.beforeRender(screen).invoker().beforeRender(screen, graphics, mouseX, mouseY, partialTick);
+        //? if >=1.21.10 {
+        screen.renderWithTooltipAndSubtitles(graphics, mouseX, mouseY, partialTick);
+        //?} else {
+        /*screen.renderWithTooltip(graphics, mouseX, mouseY, partialTick);
+        *///?}
+        ScreenEvents.afterRender(screen).invoker().afterRender(screen, graphics, mouseX, mouseY, partialTick);
     }
 }
 //?}
