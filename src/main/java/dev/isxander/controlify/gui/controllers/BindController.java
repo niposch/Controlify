@@ -18,6 +18,7 @@ import dev.isxander.yacl3.gui.controllers.ControllerWidget;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
@@ -59,16 +60,23 @@ public class BindController implements Controller<Input> {
 
     public static class BindControllerElement extends ControllerWidget<BindController> implements ComponentProcessor {
         public boolean awaitingControllerInput = false;
+        private boolean awaitingAppend = false;
         private final Component awaitingText = Component.translatable("controlify.gui.bind_input_awaiting").withStyle(ChatFormatting.ITALIC);
+        private final Component awaitingAddText = Component.translatable("controlify.gui.bind_input_awaiting_add").withStyle(ChatFormatting.ITALIC);
 
         public BindControllerElement(BindController control, YACLScreen screen, Dimension<Integer> dim) {
             super(control, screen, dim);
         }
 
+        private Component currentAwaitingText() {
+            return awaitingAppend ? awaitingAddText : awaitingText;
+        }
+
         @Override
         protected void drawValueText(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
             if (awaitingControllerInput) {
-                graphics.drawString(textRenderer, awaitingText, getDimension().xLimit() - textRenderer.width(awaitingText) - getXPadding(), (int)(getDimension().centerY() - textRenderer.lineHeight / 2f), 0xFFFFFFFF, true);
+                Component prompt = currentAwaitingText();
+                graphics.drawString(textRenderer, prompt, getDimension().xLimit() - textRenderer.width(prompt) - getXPadding(), (int)(getDimension().centerY() - textRenderer.lineHeight / 2f), 0xFFFFFFFF, true);
             } else {
                 var bind = control.option().pendingValue();
                 if (EmptyInput.equals(bind)) return;
@@ -85,12 +93,20 @@ public class BindController implements Controller<Input> {
         //? if >=1.21.9 {
         public boolean keyPressed(net.minecraft.client.input.KeyEvent keyEvent) {
             int keyCode = keyEvent.key();
+            boolean shift = keyEvent.hasShiftDown();
         //?} else {
         /*public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+            boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
         *///?}
-            if (isFocused() && keyCode == GLFW.GLFW_KEY_ENTER) {
-                openConsumerScreen();
-                return true;
+            if (isFocused()) {
+                if (keyCode == GLFW.GLFW_KEY_ENTER) {
+                    openConsumerScreen(shift);
+                    return true;
+                }
+                if (keyCode == GLFW.GLFW_KEY_DELETE || keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                    control.option().requestSet(EmptyInput.INSTANCE);
+                    return true;
+                }
             }
 
             return false;
@@ -101,20 +117,29 @@ public class BindController implements Controller<Input> {
         public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent mouseButtonEvent, boolean doubleClick) {
             double mouseX = mouseButtonEvent.x();
             double mouseY = mouseButtonEvent.y();
+            int button = mouseButtonEvent.button();
+            boolean shift = mouseButtonEvent.hasShiftDown();
         //?} else {
         /*public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            boolean shift = Screen.hasShiftDown();
         *///?}
             if (getDimension().isPointInside((int)mouseX, (int)mouseY)) {
-                openConsumerScreen();
+                if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+                    control.option().requestSet(EmptyInput.INSTANCE);
+                    return true;
+                }
+                boolean append = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT || shift;
+                openConsumerScreen(append);
                 return true;
             }
 
             return false;
         }
 
-        private void openConsumerScreen() {
+        private void openConsumerScreen(boolean appendMode) {
             awaitingControllerInput = true;
-            Minecraft.getInstance().setScreen(new BindConsumerScreen(this::getPressedBind, control.option(), this, Minecraft.getInstance().screen));
+            awaitingAppend = appendMode;
+            Minecraft.getInstance().setScreen(new BindConsumerScreen(this::getPressedBind, control.option(), this, Minecraft.getInstance().screen, appendMode));
         }
 
         @Override
@@ -122,7 +147,15 @@ public class BindController implements Controller<Input> {
             if (controller != control.controller) return true;
 
             if (ControlifyBindings.GUI_PRESS.on(controller).justPressed()) {
-                openConsumerScreen();
+                openConsumerScreen(false);
+                return true;
+            }
+            if (ControlifyBindings.GUI_ABSTRACT_ACTION_1.on(controller).justPressed()) {
+                openConsumerScreen(true);
+                return true;
+            }
+            if (ControlifyBindings.GUI_ABSTRACT_ACTION_2.on(controller).justPressed()) {
+                control.option().requestSet(EmptyInput.INSTANCE);
                 return true;
             }
 
@@ -137,10 +170,13 @@ public class BindController implements Controller<Input> {
         @Override
         protected int getUnhoveredControlWidth() {
             if (awaitingControllerInput)
-                return textRenderer.width(awaitingText);
+                return textRenderer.width(currentAwaitingText());
+
+            var bind = control.option().pendingValue();
+            if (EmptyInput.equals(bind)) return 0;
 
             Component text = Controlify.instance().inputFontMapper()
-                    .getComponentFromBind(control.controller.info().type().namespace(), control.option().pendingValue());
+                    .getComponentFromBind(control.controller.info().type().namespace(), bind);
             return textRenderer.width(text);
         }
 

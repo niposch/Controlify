@@ -1,6 +1,7 @@
 package dev.isxander.controlify.gui.screen;
 
 import dev.isxander.controlify.bindings.input.Input;
+import dev.isxander.controlify.bindings.input.MultiInput;
 import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.gui.controllers.BindController;
 import dev.isxander.controlify.screenop.ScreenProcessor;
@@ -19,17 +20,23 @@ public class BindConsumerScreen extends Screen implements ScreenProcessorProvide
     private final Option<Input> option;
     private final Screen backgroundScreen;
     private final BindController.BindControllerElement widgetToFocus;
+    private final boolean appendMode;
     private final ScreenProcessorImpl screenProcessor = new ScreenProcessorImpl(this);
 
     private int ticksTillClose;
     private int ticksTillInput;
 
     public BindConsumerScreen(BindConsumer bindConsumer, Option<Input> option, BindController.BindControllerElement widgetToFocus, Screen backgroundScreen) {
+        this(bindConsumer, option, widgetToFocus, backgroundScreen, false);
+    }
+
+    public BindConsumerScreen(BindConsumer bindConsumer, Option<Input> option, BindController.BindControllerElement widgetToFocus, Screen backgroundScreen, boolean appendMode) {
         super(Component.empty());
         this.bindConsumer = bindConsumer;
         this.option = option;
         this.widgetToFocus = widgetToFocus;
         this.backgroundScreen = backgroundScreen;
+        this.appendMode = appendMode;
         this.ticksTillInput = 5;
     }
 
@@ -91,7 +98,10 @@ public class BindConsumerScreen extends Screen implements ScreenProcessorProvide
 
         Optional<Input> pressedBind = bindConsumer.getPressedBind();
         if (pressedBind.isPresent()) {
-            option.requestSet(pressedBind.get());
+            Input next = appendMode
+                    ? MultiInput.combine(option.pendingValue(), pressedBind.get())
+                    : pressedBind.get();
+            option.requestSet(next);
             returnToBackground();
         }
     }

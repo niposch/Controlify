@@ -9,6 +9,7 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import dev.isxander.controlify.api.bind.InputBinding;
 import dev.isxander.controlify.bindings.input.Input;
+import dev.isxander.controlify.bindings.input.MultiInput;
 import dev.isxander.controlify.controller.id.ControllerType;
 import dev.isxander.controlify.platform.client.resource.SimpleControlifyReloadListener;
 import dev.isxander.controlify.utils.CUtil;
@@ -97,11 +98,24 @@ public class InputFontMapper implements SimpleControlifyReloadListener<InputFont
             return Component.literal("?");
         }
 
-        List<Identifier> relevantInputs = binding.boundInput().getRelevantInputs();
-        return getComponentFromInputs(namespace, relevantInputs);
+        return getComponentFromBind(namespace, binding.boundInput());
     }
 
     public Component getComponentFromBind(Identifier namespace, Input input) {
+        if (input instanceof MultiInput multi) {
+            List<Input> flattened = MultiInput.flatten(multi);
+            if (flattened.isEmpty()) {
+                return Component.literal("<unbound>");
+            }
+            var combined = Component.empty();
+            for (int i = 0; i < flattened.size(); i++) {
+                if (i > 0) {
+                    combined.append(Component.literal("/"));
+                }
+                combined.append(getComponentFromInputs(namespace, flattened.get(i).getRelevantInputs()));
+            }
+            return combined;
+        }
         List<Identifier> relevantInputs = input.getRelevantInputs();
         return getComponentFromInputs(namespace, relevantInputs);
     }

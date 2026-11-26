@@ -832,6 +832,8 @@ public class ControllerConfigScreenFactory {
 
         for (OptionBindPair opt : all) {
             Set<BindContext> ctxs = opt.binding().contexts();
+            List<Input> optInputs = dev.isxander.controlify.bindings.input.MultiInput.flatten((Input) opt.option().pendingValue());
+            if (optInputs.isEmpty()) continue;
 
             List<OptionBindPair> conflicting = all.stream()
                     .filter(pair -> pair.binding() != opt.binding())
@@ -839,9 +841,9 @@ public class ControllerConfigScreenFactory {
                         boolean contextsMatch = pair.binding().contexts()
                                 .stream()
                                 .anyMatch(ctxs::contains);
-                        boolean bindMatches = pair.option().pendingValue().equals(opt.option().pendingValue());
-                        boolean bindIsNotEmpty = !(pair.option().pendingValue() instanceof EmptyInput);
-                        return contextsMatch && bindMatches && bindIsNotEmpty;
+                        if (!contextsMatch) return false;
+                        List<Input> pairInputs = dev.isxander.controlify.bindings.input.MultiInput.flatten((Input) pair.option().pendingValue());
+                        return pairInputs.stream().anyMatch(optInputs::contains);
                     }).toList();
 
             conflicting.forEach(conflict -> ((BindController) conflict.option().controller()).setConflicting(true));
@@ -864,26 +866,27 @@ public class ControllerConfigScreenFactory {
                         .text(binding.description())
                         .text(Component.translatable("controlify.gui.bind.currently_bound_to",
                                 Component.empty()
-                                        .append(Controlify.instance().inputFontMapper().getComponentFromInputs(
+                                        .append(Controlify.instance().inputFontMapper().getComponentFromBind(
                                                 controller.info().type().namespace(),
-                                                v.getRelevantInputs()
+                                                v
                                         ))
                                         .append(CommonComponents.SPACE)
                                         .append(Inputs.getInputComponentAnd(v.getRelevantInputs()))
                         ))
                         .text(v.equals(binding.defaultInput()) ? Component.empty() : Component.translatable("controlify.gui.bind.default_bound_to",
                                 Component.empty()
-                                        .append(Controlify.instance().inputFontMapper().getComponentFromInputs(
+                                        .append(Controlify.instance().inputFontMapper().getComponentFromBind(
                                                 controller.info().type().namespace(),
-                                                binding.defaultInput().getRelevantInputs()
+                                                binding.defaultInput()
                                         ))
                                         .append(CommonComponents.SPACE)
                                         .append(Inputs.getInputComponentAnd(
                                                 binding.defaultInput().getRelevantInputs()
                                         ))
                         ))
+                        .text(Component.translatable("controlify.gui.bind.controls_hint").withStyle(ChatFormatting.GRAY))
                         .build())
-                .binding(EmptyInput.INSTANCE, binding::boundInput, binding::setBoundInput)
+                .binding(binding.defaultInput(), binding::boundInput, binding::setBoundInput)
                 .customController(opt -> new BindController(opt, controller));
     }
 
