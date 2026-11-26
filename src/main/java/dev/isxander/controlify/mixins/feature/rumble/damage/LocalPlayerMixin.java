@@ -39,5 +39,11 @@ public abstract class LocalPlayerMixin extends PlayerMixin {
     @Unique
     private void doDamageRumble() {
         ControlifyApi.get().playRumbleEffect(RumbleSource.PLAYER, BasicRumbleEffect.constant(0.8f, 0.5f, 5));
+        ControlifyApi.get().getCurrentController()
+                .flatMap(ControllerEntity::steamHaptics)
+                .ifPresent(h -> h.playSweep(
+                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_BOTH,
+                        0.85f, 140, 220, 90, RumbleSource.PLAYER
+                ));
     }
 }

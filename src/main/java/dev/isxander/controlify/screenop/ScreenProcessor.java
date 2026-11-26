@@ -162,7 +162,7 @@ public class ScreenProcessor<T extends Screen> {
                 if (Controlify.instance().config().getSettings().globalSettings().extraUiSounds) {
                     playFocusChangeSound();
                 }
-                controller.hdHaptics().ifPresent(haptics -> haptics.playHaptic(HapticEffects.NAVIGATE));
+                controller.playNavigateHaptic();
 
                 var newFocusTree = getFocusTree();
                 while (!newFocusTree.isEmpty() && !focuses.contains(newFocusTree.peek())) {

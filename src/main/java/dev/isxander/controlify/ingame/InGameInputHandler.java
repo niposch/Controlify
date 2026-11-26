@@ -103,6 +103,11 @@ public class InGameInputHandler {
                 *///?} else {
                 /*minecraft.player.getInventory().swapPaint(-1);
                 *///?}
+                controller.steamHaptics().ifPresent(h -> h.playTick(
+                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_RIGHT,
+                        0.45f,
+                        dev.isxander.controlify.rumble.RumbleSource.INTERACTION
+                ));
             }
             if (hotbarPrevRepeatHelper.shouldAction(ControlifyBindings.PREV_SLOT.on(controller))) {
                 hotbarPrevRepeatHelper.onNavigate();
@@ -114,6 +119,11 @@ public class InGameInputHandler {
                 *///?} else {
                 /*minecraft.player.getInventory().swapPaint(1);
                 *///?}
+                controller.steamHaptics().ifPresent(h -> h.playTick(
+                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_LEFT,
+                        0.45f,
+                        dev.isxander.controlify.rumble.RumbleSource.INTERACTION
+                ));
             }
 
             if (!minecraft.player.isSpectator()) {

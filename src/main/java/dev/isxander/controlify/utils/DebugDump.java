@@ -79,6 +79,7 @@ public class DebugDump {
                 dump.line("CapSense sensors: ", controller.capSense().map(c -> c.sensors().toString()).orElse("NONE"));
                 dump.line("Touchpads supported: ", controller.touchpad().map(touchpad -> touchpad.touchpads().length).orElse(0));
                 dump.line("HD haptics supported: ", controller.hdHaptics().isPresent());
+                dump.line("Steam HD haptics supported: ", controller.steamHaptics().map(h -> h.isWorking() ? "YES" : "FAILED").orElse("NO"));
                 dump.line("Log:").pushIndent().line(controller.getLogger().export()).popIndent();
 
                 dump.line();

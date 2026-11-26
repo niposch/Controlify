@@ -19,5 +19,11 @@ public class LocalPlayerMixin extends LivingEntityMixin {
                 RumbleSource.PLAYER,
                 BasicRumbleEffect.byTick(tick -> new RumbleState(tick <= 4 ? 1f : 0f, 1f), 10)
         );
+        ControlifyApi.get().getCurrentController()
+                .flatMap(ControllerEntity::steamHaptics)
+                .ifPresent(h -> h.playSweep(
+                        dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_BOTH,
+                        0.95f, 180, 320, 80, RumbleSource.PLAYER
+                ));
     }
 }

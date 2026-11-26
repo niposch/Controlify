@@ -5,6 +5,8 @@ import dev.isxander.controlify.controller.battery.BatteryLevelComponent;
 import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.dualsense.DualSenseComponent;
 import dev.isxander.controlify.controller.haptic.HDHapticComponent;
+import dev.isxander.controlify.controller.haptic.HapticEffects;
+import dev.isxander.controlify.controller.haptic.SteamHapticsComponent;
 import dev.isxander.controlify.controller.info.ControllerInfo;
 import dev.isxander.controlify.controller.info.DriverNameComponent;
 import dev.isxander.controlify.controller.info.GUIDComponent;
@@ -129,6 +131,17 @@ public class ControllerEntity extends ECSEntityImpl {
     @Contract(pure = true)
     public Optional<HDHapticComponent> hdHaptics() {
         return this.getComponent(HDHapticComponent.ID);
+    }
+
+    @Contract(pure = true)
+    public Optional<SteamHapticsComponent> steamHaptics() {
+        return this.getComponent(SteamHapticsComponent.ID);
+    }
+
+    /** Plays a UI navigation haptic on whichever HD haptics backend this controller supports. */
+    public void playNavigateHaptic() {
+        this.hdHaptics().ifPresent(h -> h.playHaptic(HapticEffects.NAVIGATE));
+        this.steamHaptics().ifPresent(SteamHapticsComponent::playNavigateTick);
     }
 
     @Contract(pure = true)

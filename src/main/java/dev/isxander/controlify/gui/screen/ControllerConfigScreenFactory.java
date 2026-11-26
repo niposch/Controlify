@@ -452,7 +452,9 @@ public class ControllerConfigScreenFactory {
                 .controller(TickBoxControllerBuilder::create)
                 .build());
 
-        boolean hdHapticsNotSupported = controller.isPresent() && controller.get().hdHaptics().isEmpty();
+        boolean hdHapticsNotSupported = controller.isPresent()
+                && controller.get().hdHaptics().isEmpty()
+                && controller.get().steamHaptics().isEmpty();
         vibrationGroup.option(Option.<Boolean>createBuilder()
                 .name(Component.translatable("controlify.gui.hd_haptics"))
                 .description(OptionDescription.createBuilder()
@@ -489,6 +491,7 @@ public class ControllerConfigScreenFactory {
                     .name(Component.translatable("controlify.gui.test_vibration"))
                     .description(OptionDescription.of(Component.translatable("controlify.gui.test_vibration.tooltip")))
                     .action((screen, btn) -> {
+                        controller.get().steamHaptics().ifPresent(dev.isxander.controlify.controller.haptic.SteamHapticsComponent::playTestShowcase);
                         rumble.rumbleManager().play(
                                 RumbleSource.MASTER,
                                 BasicRumbleEffect.byTime(t -> new RumbleState(0f, t), 20)

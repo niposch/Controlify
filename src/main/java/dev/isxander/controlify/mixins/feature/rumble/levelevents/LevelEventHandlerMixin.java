@@ -24,13 +24,21 @@ public class LevelEventHandlerMixin {
     @Inject(method = "levelEvent", at = @At("HEAD"))
     private void onLevelEvent(int eventId, BlockPos pos, int data, CallbackInfo ci) {
         switch (eventId) {
-            case LevelEvent.SOUND_ANVIL_USED -> ControlifyApi.get().playRumbleEffect(
-                    RumbleSource.GUI,
-                    BasicRumbleEffect.join(
-                            BasicRumbleEffect.constant(1f, 0.5f, 2),
-                            BasicRumbleEffect.empty(5)
-                    ).repeat(3)
-            );
+            case LevelEvent.SOUND_ANVIL_USED -> {
+                ControlifyApi.get().playRumbleEffect(
+                        RumbleSource.GUI,
+                        BasicRumbleEffect.join(
+                                BasicRumbleEffect.constant(1f, 0.5f, 2),
+                                BasicRumbleEffect.empty(5)
+                        ).repeat(3)
+                );
+                ControlifyApi.get().getCurrentController()
+                        .flatMap(dev.isxander.controlify.controller.ControllerEntity::steamHaptics)
+                        .ifPresent(h -> h.playClick(
+                                dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_BOTH,
+                                0.9f, RumbleSource.GUI
+                        ));
+            }
         }
     }
 

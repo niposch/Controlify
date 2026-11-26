@@ -11,6 +11,7 @@ import dev.isxander.controlify.controller.battery.PowerState;
 import dev.isxander.controlify.controller.dualsense.DualSenseComponent;
 import dev.isxander.controlify.controller.haptic.CompleteSoundData;
 import dev.isxander.controlify.controller.haptic.HDHapticComponent;
+import dev.isxander.controlify.controller.haptic.SteamHapticsComponent;
 import dev.isxander.controlify.controller.id.ControllerType;
 import dev.isxander.controlify.controller.info.DriverNameComponent;
 import dev.isxander.controlify.controller.info.GUIDComponent;
@@ -171,6 +172,9 @@ public abstract class SDLCommonDriver<SDL_Controller> implements Driver {
         if (this.dualsenseAudioDev != null) {
             controller.setComponent(this.hdHapticComponent = new HDHapticComponent());
             this.hdHapticComponent.acceptPlayHaptic(this::playHaptic);
+        }
+        if (this.isSteamTriton()) {
+            controller.setComponent(new SteamHapticsComponent(this::sendRawEffect));
         }
         
         if (isBluetooth()) {
@@ -400,6 +404,24 @@ public abstract class SDLCommonDriver<SDL_Controller> implements Driver {
         }
 
         return uid;
+    }
+
+    /** Whether this is the 2026 Steam Controller ("Triton"), over USB, Bluetooth, or dongle. */
+    private boolean isSteamTriton() {
+        return (this.vendorId & 0xFFFF) == 0x28DE && switch (this.productId & 0xFFFF) {
+            case 0x1302, 0x1303, 0x1304, 0x1305 -> true;
+            default -> false;
+        };
+    }
+
+    private boolean sendRawEffect(byte[] report) {
+        if (ptrController == null) {
+            return false;
+        }
+        try (Memory memory = new Memory(report.length)) {
+            memory.write(0, report, 0, report.length);
+            return SDL_SendControllerEffect(ptrController, memory, report.length);
+        }
     }
 
     protected boolean isBluetooth() {

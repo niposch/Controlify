@@ -33,6 +33,12 @@ public class FishingHookMixin {
                         .build();
 
                 ControlifyApi.get().playRumbleEffect(RumbleSource.INTERACTION, this.bitingRumble);
+                ControlifyApi.get().getCurrentController()
+                        .flatMap(ControllerEntity::steamHaptics)
+                        .ifPresent(h -> h.playClick(
+                                dev.isxander.controlify.driver.steam.SteamHapticReports.Output.TRACKPAD_BOTH,
+                                0.8f, RumbleSource.INTERACTION
+                        ));
             } else if (!biting && this.biting) {
                 stopBitingRumble();
             }

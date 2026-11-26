@@ -132,15 +132,13 @@ public class AbstractContainerScreenProcessor<T extends AbstractContainerScreen<
     }
 
     public void onHoveredSlotChanged(Slot newSlot, Slot oldSlot) {
-        if (ControlifyApi.get().currentInputMode().isController()) {
+        if (newSlot != null && ControlifyApi.get().currentInputMode().isController()) {
             hapticNavigate();
         }
     }
 
     private void hapticNavigate() {
-        ControlifyApi.get().getCurrentController().flatMap(ControllerEntity::hdHaptics).ifPresent(hh -> {
-            hh.playHaptic(HapticEffects.NAVIGATE);
-        });
+        ControlifyApi.get().getCurrentController().ifPresent(ControllerEntity::playNavigateHaptic);
     }
 
     @Override

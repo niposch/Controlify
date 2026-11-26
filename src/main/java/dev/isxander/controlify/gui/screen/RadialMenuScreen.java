@@ -161,7 +161,7 @@ public class RadialMenuScreen extends Screen implements ScreenControllerEventLis
                 if (newSelected != selectedButton) {
                     selectedButton = newSelected;
                     minecraft.getSoundManager().play(SimpleSoundInstance.forUI(ControlifyClientSounds.SCREEN_FOCUS_CHANGE.get(), 1f));
-                    controller.hdHaptics().ifPresent(haptics -> haptics.playHaptic(HapticEffects.NAVIGATE));
+                    controller.playNavigateHaptic();
                 }
 
                 for (int i = 0; i < buttons.length; i++) {
@@ -180,7 +180,7 @@ public class RadialMenuScreen extends Screen implements ScreenControllerEventLis
                     for (RadialButton button : buttons) {
                         button.setFocused(false);
                     }
-                    controller.hdHaptics().ifPresent(haptics -> haptics.playHaptic(HapticEffects.NAVIGATE));
+                    controller.playNavigateHaptic();
                 }
             }
         }
