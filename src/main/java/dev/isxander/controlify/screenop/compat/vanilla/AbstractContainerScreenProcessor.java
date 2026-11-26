@@ -91,6 +91,8 @@ public class AbstractContainerScreenProcessor<T extends AbstractContainerScreen<
                 hapticNavigate();
             }
 
+            vmouse.handleTouchpadClick(controller);
+
 //            if (ControlifyBindings.SWAP_HANDS.on(controller).justPressed()) {
 //                clickSlotFunction.clickSlot(hoveredSlot, hoveredSlot.index, 40, ClickType.SWAP);
 //                hapticNavigate();

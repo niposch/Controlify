@@ -12,6 +12,7 @@ public class ProfileSettings {
     public final HDHapticSettings hdHaptic;
     public final GyroSettings gyro;
     public final BluetoothDeviceSettings bluetoothDevice;
+    public final TouchpadSettings touchpad;
 
     public ProfileSettings(
             GenericControllerSettings generic,
@@ -19,7 +20,8 @@ public class ProfileSettings {
             RumbleSettings rumble,
             HDHapticSettings hdHaptic,
             GyroSettings gyro,
-            BluetoothDeviceSettings bluetoothDevice
+            BluetoothDeviceSettings bluetoothDevice,
+            TouchpadSettings touchpad
     ) {
         this.generic = generic;
         this.input = input;
@@ -27,6 +29,7 @@ public class ProfileSettings {
         this.hdHaptic = hdHaptic;
         this.gyro = gyro;
         this.bluetoothDevice = bluetoothDevice;
+        this.touchpad = touchpad;
     }
 
     public static ProfileSettings fromDTO(ProfileConfig dto) {
@@ -36,7 +39,8 @@ public class ProfileSettings {
                 RumbleSettings.fromDTO(dto.rumble()),
                 HDHapticSettings.fromDTO(dto.hdHaptic()),
                 GyroSettings.fromDTO(dto.gyro()),
-                BluetoothDeviceSettings.fromDTO(dto.bluetoothDevice())
+                BluetoothDeviceSettings.fromDTO(dto.bluetoothDevice()),
+                TouchpadSettings.fromDTO(dto.touchpad())
         );
     }
 
@@ -47,7 +51,8 @@ public class ProfileSettings {
                 rumble.toDTO(),
                 hdHaptic.toDTO(),
                 gyro.toDTO(),
-                bluetoothDevice.toDTO()
+                bluetoothDevice.toDTO(),
+                touchpad.toDTO()
         );
     }
 

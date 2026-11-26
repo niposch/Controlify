@@ -8,11 +8,14 @@ import dev.isxander.controlify.api.vmousesnapping.ISnapBehaviour;
 import dev.isxander.controlify.api.vmousesnapping.SnapPoint;
 import dev.isxander.controlify.bindings.ControlifyBindings;
 import dev.isxander.controlify.api.bind.InputBinding;
+import dev.isxander.controlify.config.settings.profile.TouchpadSettings;
 import dev.isxander.controlify.controller.*;
 import dev.isxander.controlify.controller.input.GamepadInputs;
 import dev.isxander.controlify.controller.input.InputComponent;
 import dev.isxander.controlify.controller.touchpad.TouchpadComponent;
+import dev.isxander.controlify.controller.touchpad.Touchpads;
 import dev.isxander.controlify.debug.DebugProperties;
+import dev.isxander.controlify.driver.steam.SteamHapticReports;
 import dev.isxander.controlify.screenop.ScreenProcessor;
 import dev.isxander.controlify.screenop.ScreenProcessorProvider;
 import dev.isxander.controlify.api.event.ControlifyEvents;
@@ -41,7 +44,9 @@ public class VirtualMouseHandler {
 
     private double scrollX, scrollY;
 
-    private float prevXFinger, prevYFinger;
+    private int activeTouchpadMouseButton = -1;
+    private float vmouseTrackpadHapticAccum = 0f;
+    private float scrollTrackpadHapticAccum = 0f;
 
     private final Minecraft minecraft;
     private boolean virtualMouseEnabled;
@@ -69,24 +74,19 @@ public class VirtualMouseHandler {
 
         InputComponent input = controller.input().orElseThrow();
         Optional<TouchpadComponent> touchpad = controller.touchpad();
+        TouchpadSettings tpSettings = controller.settings().touchpad;
 
-        // TODO: re-enable touchpad support
-//        List<Touchpads.Finger> fingerDeltas = touchpad.map(state -> ControllerUtils.deltaFingers(
-//                state.(),
-//                state.fingersThen()
-//        )).orElse(List.of());
-//
-//        float xImpulseFinger = 0;
-//        float yImpulseFinger = 0;
-//        if (!fingerDeltas.isEmpty()) {
-//            TouchpadState.Finger finger = fingerDeltas.get(0);
-//            xImpulseFinger = finger.position().x();
-//            yImpulseFinger = finger.position().y();
-//
-//            // finger pos is in range 0-1, so we need to scale it up loads
-//            xImpulseFinger *= 20;
-//            yImpulseFinger *= 20;
-//        }
+        Vector2f touchpadCursorDelta = new Vector2f();
+        if (tpSettings.virtualMouseEnabled && touchpad.isPresent()) {
+            Touchpads.Touchpad[] pads = touchpad.get().touchpads();
+            if (pads.length >= 2) {
+                // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad moves cursor
+                touchpadCursorDelta = pads[1].primaryFingerDelta();
+            } else if (pads.length == 1 && pads[0].fingersNow().size() == 1) {
+                // Single-trackpad controllers (DualSense, DS4): single-finger swipe moves cursor
+                touchpadCursorDelta = pads[0].primaryFingerDelta();
+            }
+        }
 
         InputBinding moveRight = ControlifyBindings.VMOUSE_MOVE_RIGHT.on(controller);
         InputBinding moveLeft = ControlifyBindings.VMOUSE_MOVE_LEFT.on(controller);
@@ -106,25 +106,15 @@ public class VirtualMouseHandler {
                 x -> Math.pow(x, 3)
         );
 
-//        Vector2f fingerImpulse = ControllerUtils.applyEasingToLength(xImpulseFinger, yImpulseFinger, x -> (float) Math.pow(x, 1.5));
-//        Vector2f prevFingerImpulse = ControllerUtils.applyEasingToLength(prevXFinger, prevYFinger, x -> (float) Math.pow(x, 1.5));
-
-//        impulse.add(fingerImpulse);
-//        prevImpulse.add(prevFingerImpulse);
-//
-//        prevXFinger = xImpulseFinger;
-//        prevYFinger = yImpulseFinger;
-
         this.snapPoints = collectSnapPoints();
 
-        // if just released stick, snap to nearest snap point
-        if (impulse.x == 0 && impulse.y == 0) {
+        // if just released stick (and not moving via trackpad), snap to nearest snap point
+        if (impulse.x == 0 && impulse.y == 0 && touchpadCursorDelta.x == 0 && touchpadCursorDelta.y == 0) {
             if ((prevImpulse.x != 0 || prevImpulse.y != 0))
                 snapToClosestPoint();
         }
 
         var sensitivity = input.settings().sensitivity.virtualMouseSensitivity;
-
 
         if (!input.settings().sensitivity.isLCE) {
             float windowSizeModifier = Math.max(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight()) / 800f;
@@ -136,7 +126,24 @@ public class VirtualMouseHandler {
 
             targetX += impulse.x * 10f * sensitivity * windowSizeModifier;
             targetY += impulse.y * 10f * sensitivity * windowSizeModifier;
+        }
 
+        // Apply 1:1 aspect-preserving trackpad displacement
+        if (touchpadCursorDelta.x != 0f || touchpadCursorDelta.y != 0f) {
+            float padScale = Math.max(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight())
+                    * 0.85f * sensitivity * tpSettings.virtualMouseSensitivity;
+            targetX += touchpadCursorDelta.x * padScale;
+            targetY += touchpadCursorDelta.y * padScale;
+
+            if (tpSettings.hapticFeedback) {
+                vmouseTrackpadHapticAccum += (float) Math.hypot(touchpadCursorDelta.x, touchpadCursorDelta.y);
+                if (vmouseTrackpadHapticAccum >= 0.08f) {
+                    vmouseTrackpadHapticAccum %= 0.08f;
+                    controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                            SteamHapticReports.Output.TRACKPAD_RIGHT, 0.25f
+                    ));
+                }
+            }
         }
         targetX = Mth.clamp(targetX, 0, minecraft.getWindow().getWidth());
         targetY = Mth.clamp(targetY, 0, minecraft.getWindow().getHeight());
@@ -177,25 +184,19 @@ public class VirtualMouseHandler {
         /*var windowHandle = minecraft.getWindow().getWindow();
         *///?}
 
-//        Optional<TouchpadComponent> touchpad = controller.touchpad();
-//        List<TouchpadState.Finger> touchpadState = touchpad.map(TouchpadComponent::fingersNow).orElse(List.of());
-//        List<TouchpadState.Finger> prevTouchpadState = touchpad.map(TouchpadComponent::fingersThen).orElse(List.of());
-
-        InputComponent input = controller.input().orElseThrow();
-        boolean touchpadPressed = input.stateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
-        boolean prevTouchpadPressed = input.stateThen().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
-
-        if (ControlifyBindings.VMOUSE_LCLICK.on(controller).justPressed() || (touchpadPressed && !prevTouchpadPressed/* && touchpadState.size() == 1*/)) {
+        if (ControlifyBindings.VMOUSE_LCLICK.on(controller).justPressed()) {
             this.simulateMousePress(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS, 0);
-        } else if (ControlifyBindings.VMOUSE_LCLICK.on(controller).justReleased() || (!touchpadPressed && prevTouchpadPressed)) {
+        } else if (ControlifyBindings.VMOUSE_LCLICK.on(controller).justReleased()) {
             this.simulateMousePress(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.RELEASE, 0);
         }
 
-        if (ControlifyBindings.VMOUSE_RCLICK.on(controller).justPressed() || (touchpadPressed && !prevTouchpadPressed/* && touchpadState.size() == 2*/)) {
+        if (ControlifyBindings.VMOUSE_RCLICK.on(controller).justPressed()) {
             this.simulateMousePress(InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.PRESS, 0);
-        } else if (ControlifyBindings.VMOUSE_RCLICK.on(controller).justReleased() || (!touchpadPressed && prevTouchpadPressed)) {
+        } else if (ControlifyBindings.VMOUSE_RCLICK.on(controller).justReleased()) {
             this.simulateMousePress(InputConstants.MOUSE_BUTTON_RIGHT, InputConstants.RELEASE, 0);
         }
+
+        handleTouchpadClick(controller);
 
         if (ControlifyBindings.VMOUSE_SHIFT_CLICK.on(controller).justPressed()) {
             this.simulateMousePress(InputConstants.MOUSE_BUTTON_LEFT, InputConstants.PRESS, GLFW.GLFW_MOD_SHIFT);
@@ -203,9 +204,76 @@ public class VirtualMouseHandler {
         }
     }
 
+    public void handleTouchpadClick(ControllerEntity controller) {
+        if (!controller.settings().touchpad.virtualMouseEnabled) {
+            return;
+        }
+        InputComponent input = controller.input().orElseThrow();
+        Optional<TouchpadComponent> touchpadOpt = controller.touchpad();
+        boolean touchpadPressed = input.stateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
+        boolean prevTouchpadPressed = input.stateThen().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
+
+        if (touchpadPressed && !prevTouchpadPressed) {
+            int button = InputConstants.MOUSE_BUTTON_LEFT;
+            byte hapticSide = SteamHapticReports.Output.TRACKPAD_RIGHT;
+            if (touchpadOpt.isPresent()) {
+                Touchpads.Touchpad[] pads = touchpadOpt.get().touchpads();
+                if (pads.length >= 2) {
+                    // Left trackpad click -> right mouse button; right trackpad click -> left mouse button
+                    if (!pads[0].fingersNow().isEmpty() && pads[1].fingersNow().isEmpty()) {
+                        button = InputConstants.MOUSE_BUTTON_RIGHT;
+                        hapticSide = SteamHapticReports.Output.TRACKPAD_LEFT;
+                    }
+                } else if (pads.length == 1 && pads[0].fingersNow().size() >= 2) {
+                    button = InputConstants.MOUSE_BUTTON_RIGHT;
+                }
+            }
+            activeTouchpadMouseButton = button;
+            this.simulateMousePress(button, InputConstants.PRESS, 0);
+            if (controller.settings().touchpad.hapticFeedback) {
+                byte side = hapticSide;
+                controller.steamHaptics().ifPresent(h -> h.playClick(
+                        side, 0.7f, dev.isxander.controlify.rumble.RumbleSource.GUI
+                ));
+            }
+        } else if (!touchpadPressed && prevTouchpadPressed && activeTouchpadMouseButton != -1) {
+            this.simulateMousePress(activeTouchpadMouseButton, InputConstants.RELEASE, 0);
+            activeTouchpadMouseButton = -1;
+        }
+    }
+
     public void handleScroll(ControllerEntity controller) {
         scrollY += ControlifyBindings.VMOUSE_SCROLL_UP.on(controller).analogueNow()
                    - ControlifyBindings.VMOUSE_SCROLL_DOWN.on(controller).analogueNow();
+
+        TouchpadSettings tpSettings = controller.settings().touchpad;
+        if (tpSettings.scrollEnabled && controller.touchpad().isPresent()) {
+            Touchpads.Touchpad[] pads = controller.touchpad().get().touchpads();
+            Vector2f scrollDelta = null;
+            if (pads.length >= 2) {
+                // Dual-trackpad controllers: left trackpad scrolls
+                scrollDelta = pads[0].primaryFingerDelta();
+            } else if (pads.length == 1) {
+                // Single-trackpad controllers: two-finger swipe scrolls
+                scrollDelta = pads[0].twoFingerDelta();
+            }
+
+            if (scrollDelta != null && (scrollDelta.x != 0f || scrollDelta.y != 0f)) {
+                double scale = 12.0 * tpSettings.scrollSensitivity;
+                scrollY += -scrollDelta.y * scale;
+                scrollX += -scrollDelta.x * scale;
+
+                if (tpSettings.hapticFeedback) {
+                    scrollTrackpadHapticAccum += (float) Math.hypot(scrollDelta.x, scrollDelta.y);
+                    if (scrollTrackpadHapticAccum >= 0.055f) {
+                        scrollTrackpadHapticAccum %= 0.055f;
+                        controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                                SteamHapticReports.Output.TRACKPAD_LEFT, 0.35f
+                        ));
+                    }
+                }
+            }
+        }
     }
 
     private void simulateMousePress(int button, int action, int modifiers) {
@@ -435,6 +503,13 @@ public class VirtualMouseHandler {
 
     public void disableVirtualMouse() {
         if (!virtualMouseEnabled) return;
+
+        if (activeTouchpadMouseButton != -1) {
+            this.simulateMousePress(activeTouchpadMouseButton, InputConstants.RELEASE, 0);
+            activeTouchpadMouseButton = -1;
+        }
+        vmouseTrackpadHapticAccum = 0f;
+        scrollTrackpadHapticAccum = 0f;
 
         //? if >=1.21.9 {
         var windowHandle = minecraft.getWindow().handle();

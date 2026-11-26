@@ -9,7 +9,8 @@ public record ProfileConfig(
         RumbleConfig rumble,
         HDHapticConfig hdHaptic,
         GyroConfig gyro,
-        BluetoothDeviceConfig bluetoothDevice
+        BluetoothDeviceConfig bluetoothDevice,
+        TouchpadConfig touchpad
 ) {
     public static final Codec<ProfileConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             GenericControllerConfig.CODEC.fieldOf("generic").forGetter(ProfileConfig::generic),
@@ -17,6 +18,7 @@ public record ProfileConfig(
             RumbleConfig.CODEC.fieldOf("rumble").forGetter(ProfileConfig::rumble),
             HDHapticConfig.CODEC.fieldOf("hd_haptic").forGetter(ProfileConfig::hdHaptic),
             GyroConfig.CODEC.fieldOf("gyro").forGetter(ProfileConfig::gyro),
-            BluetoothDeviceConfig.CODEC.fieldOf("bluetooth_device").forGetter(ProfileConfig::bluetoothDevice)
+            BluetoothDeviceConfig.CODEC.fieldOf("bluetooth_device").forGetter(ProfileConfig::bluetoothDevice),
+            TouchpadConfig.CODEC.optionalFieldOf("touchpad", TouchpadConfig.DEFAULT).forGetter(ProfileConfig::touchpad)
     ).apply(instance, ProfileConfig::new));
 }

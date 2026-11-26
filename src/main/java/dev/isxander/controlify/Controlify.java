@@ -508,7 +508,17 @@ public class Controlify implements ControlifyApi {
             rumbleManager.ifPresent(RumbleManager::tick);
         }
 
-        if (state.isGivingInput()) {
+        boolean touchpadMoved = !outOfFocus && controller.touchpad().map(tp -> {
+            for (var pad : tp.touchpads()) {
+                var d = pad.primaryFingerDelta();
+                if (d.x != 0f || d.y != 0f) {
+                    return true;
+                }
+            }
+            return false;
+        }).orElse(false);
+
+        if (state.isGivingInput() || touchpadMoved) {
             //? if >=1.21.2
             minecraft.getFramerateLimitTracker().onInputReceived();
 

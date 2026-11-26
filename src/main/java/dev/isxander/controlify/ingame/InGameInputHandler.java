@@ -6,12 +6,15 @@ import dev.isxander.controlify.api.event.ControlifyEvents;
 import dev.isxander.controlify.bindings.ControlifyBindings;
 import dev.isxander.controlify.config.settings.profile.GyroSettings;
 import dev.isxander.controlify.config.settings.profile.InputSettings;
+import dev.isxander.controlify.config.settings.profile.TouchpadSettings;
 import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.gyro.GyroState;
 import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.controller.gyro.GyroButtonMode;
 import dev.isxander.controlify.controller.gyro.GyroComponent;
 import dev.isxander.controlify.controller.input.InputComponent;
+import dev.isxander.controlify.controller.touchpad.Touchpads;
+import dev.isxander.controlify.driver.steam.SteamHapticReports;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckDriver;
 import dev.isxander.controlify.gui.screen.RadialItems;
 import dev.isxander.controlify.gui.screen.RadialMenuScreen;
@@ -52,6 +55,7 @@ public class InGameInputHandler {
     private boolean gyroToggledOn;
     private boolean wasAiming;
     private Animation flickAnimation;
+    private float trackpadLookHapticAccum;
 
     private boolean shouldShowPlayerList;
 
@@ -293,6 +297,7 @@ public class InGameInputHandler {
 
         Vector2d lookImpulse = new Vector2d();
         controller.gyro().ifPresent(gyro -> handleGyroLook(gyro, lookImpulse, aiming));
+        handleTrackpadLook(lookImpulse, player);
 
         if (controller.gyro().map(gyro -> gyro.settings().lookSensitivity > 0 && gyro.settings().flickStick).orElse(false)) {
             handleFlickStick(player);
@@ -308,6 +313,56 @@ public class InGameInputHandler {
         lookInputY = lookImpulse.y;
 
         wasAiming = aiming;
+    }
+
+    protected void handleTrackpadLook(Vector2d impulse, LocalPlayer player) {
+        TouchpadSettings tpSettings = controller.settings().touchpad;
+        if (!tpSettings.lookEnabled) {
+            return;
+        }
+        var touchpadOpt = controller.touchpad();
+        if (touchpadOpt.isEmpty()) {
+            return;
+        }
+        Touchpads.Touchpad[] pads = touchpadOpt.get().touchpads();
+        if (pads.length == 0) {
+            return;
+        }
+        // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad looks
+        Touchpads.Touchpad lookPad = pads.length >= 2 ? pads[1] : pads[0];
+        Vector2f delta = lookPad.primaryFingerDelta();
+        if (delta.x == 0f && delta.y == 0f) {
+            return;
+        }
+
+        InputSettings inputSettings = controller.settings().input;
+        float aimMultiplier = 1f;
+        if (inputSettings.sensitivity.reduceAimingSensitivity && player.isUsingItem()) {
+            aimMultiplier = switch (player.getUseItem().getUseAnimation()) {
+                case BOW, CROSSBOW, SPEAR -> 0.6f;
+                case SPYGLASS -> 0.2f;
+                default -> 1f;
+            };
+        }
+
+        double yawDeg = delta.x * 160.0 * tpSettings.lookSensitivity * aimMultiplier;
+        double pitchDeg = delta.y * 120.0 * tpSettings.lookSensitivity * aimMultiplier;
+        if (inputSettings.sensitivity.vLookInvert) {
+            pitchDeg *= -1.0;
+        }
+
+        impulse.x += yawDeg;
+        impulse.y += pitchDeg;
+
+        if (tpSettings.hapticFeedback) {
+            trackpadLookHapticAccum += (float) Math.hypot(delta.x, delta.y);
+            if (trackpadLookHapticAccum >= 0.08f) {
+                trackpadLookHapticAccum %= 0.08f;
+                controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                        SteamHapticReports.Output.TRACKPAD_RIGHT, 0.22f
+                ));
+            }
+        }
     }
 
     protected void handleRegularLook(InputComponent input, Vector2d impulse, boolean aiming, LocalPlayer player) {

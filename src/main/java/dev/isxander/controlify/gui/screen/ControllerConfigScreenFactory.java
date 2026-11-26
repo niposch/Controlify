@@ -389,6 +389,7 @@ public class ControllerConfigScreenFactory {
 
         makeVibrationGroup(settings, defaults, controller).ifPresent(builder::group);
         makeGyroGroup(settings, defaults, controller).ifPresent(builder::group);
+        makeTouchpadGroup(settings, defaults, controller).ifPresent(builder::group);
         makeControllerMappingGroup(settings, defaults, controller).ifPresent(builder::group);
 
         return builder.build();
@@ -657,6 +658,93 @@ public class ControllerConfigScreenFactory {
         }));
 
         return Optional.of(gyroGroup.build());
+    }
+
+    private Optional<OptionGroup> makeTouchpadGroup(
+            ProfileSettings settings,
+            ProfileSettings defaults,
+            Optional<ControllerEntity> controller
+    ) {
+        var tpGroup = OptionGroup.createBuilder()
+                .name(Component.translatable("controlify.gui.group.touchpad"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.group.touchpad.tooltip")));
+
+        if (controller.isPresent() && controller.get().touchpad().isEmpty()) {
+            tpGroup.collapsed(true);
+            tpGroup.option(LabelOption.create(notSupportedText(Component.translatable("controlify.gui.group.touchpad"))));
+        }
+
+        var tp = settings.touchpad;
+        var def = defaults.touchpad;
+
+        Option<Float> vmouseSensOpt = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity.tooltip")))
+                .binding(def.virtualMouseSensitivity, () -> tp.virtualMouseSensitivity, v -> tp.virtualMouseSensitivity = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt)
+                        .range(0.2f, 3f)
+                        .step(0.05f)
+                        .formatValue(percentFormatter))
+                .available(tp.virtualMouseEnabled)
+                .build();
+
+        tpGroup.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_vmouse"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse.tooltip")))
+                .binding(def.virtualMouseEnabled, () -> tp.virtualMouseEnabled, v -> tp.virtualMouseEnabled = v)
+                .controller(TickBoxControllerBuilder::create)
+                .addListener((opt, event) -> vmouseSensOpt.setAvailable(opt.pendingValue()))
+                .build());
+        tpGroup.option(vmouseSensOpt);
+
+        Option<Float> scrollSensOpt = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_scroll_sensitivity"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll_sensitivity.tooltip")))
+                .binding(def.scrollSensitivity, () -> tp.scrollSensitivity, v -> tp.scrollSensitivity = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt)
+                        .range(0.2f, 3f)
+                        .step(0.05f)
+                        .formatValue(percentFormatter))
+                .available(tp.scrollEnabled)
+                .build();
+
+        tpGroup.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_scroll"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll.tooltip")))
+                .binding(def.scrollEnabled, () -> tp.scrollEnabled, v -> tp.scrollEnabled = v)
+                .controller(TickBoxControllerBuilder::create)
+                .addListener((opt, event) -> scrollSensOpt.setAvailable(opt.pendingValue()))
+                .build());
+        tpGroup.option(scrollSensOpt);
+
+        Option<Float> lookSensOpt = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_look_sensitivity"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_look_sensitivity.tooltip")))
+                .binding(def.lookSensitivity, () -> tp.lookSensitivity, v -> tp.lookSensitivity = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt)
+                        .range(0.2f, 3f)
+                        .step(0.05f)
+                        .formatValue(percentFormatter))
+                .available(tp.lookEnabled)
+                .build();
+
+        tpGroup.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_look"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_look.tooltip")))
+                .binding(def.lookEnabled, () -> tp.lookEnabled, v -> tp.lookEnabled = v)
+                .controller(TickBoxControllerBuilder::create)
+                .addListener((opt, event) -> lookSensOpt.setAvailable(opt.pendingValue()))
+                .build());
+        tpGroup.option(lookSensOpt);
+
+        tpGroup.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_haptics"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_haptics.tooltip")))
+                .binding(def.hapticFeedback, () -> tp.hapticFeedback, v -> tp.hapticFeedback = v)
+                .controller(TickBoxControllerBuilder::create)
+                .build());
+
+        return Optional.of(tpGroup.build());
     }
 
     private Optional<ConfigCategory> makeBindsCategory(
