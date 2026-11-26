@@ -243,9 +243,9 @@ public class ControlifySettingsScreen extends Screen implements ScreenController
         private final Button settingsButton;
         private final PlainTextWidget controllerNameText;
         private /*? if >=1.21.8>>*/final ImageWidget controllerIcon;
-        private final GridLayout gridLayout;
+        private GridLayout gridLayout;
 
-        private final ImmutableList<? extends GuiEventListener> children;
+        private ImmutableList<? extends GuiEventListener> children;
 
         public ProfileSlotEntry(
                 int playerIndex,
@@ -257,16 +257,19 @@ public class ControlifySettingsScreen extends Screen implements ScreenController
             this.settingsButton = Button.builder(Component.translatable("controlify.gui.carousel.entry.settings"), btn -> onSettingsButtonPressed()).build();
             this.controllerNameText = new PlainTextWidget(Component.empty());
             this.controllerIcon = ImageWidget.sprite(64, 64, KEYBOARD_MOUSE_SPRITE);
-            this.children = ImmutableList.of(this.settingsButton, this.controllerNameText, this.controllerIcon);
 
+            rebuildLayout();
+            updateControllerInfo(true);
+        }
+
+        private void rebuildLayout() {
+            this.children = ImmutableList.of(this.settingsButton, this.controllerNameText, this.controllerIcon);
             this.gridLayout = new GridLayout().spacing(10);
             this.gridLayout.defaultCellSetting().alignHorizontallyCenter();
             var rowHelper = this.gridLayout.createRowHelper(1);
             rowHelper.addChild(this.controllerIcon);
             rowHelper.addChild(this.controllerNameText);
             rowHelper.addChild(this.settingsButton);
-
-            updateControllerInfo(true);
 
             this.gridLayout.arrangeElements();
             FrameLayout.centerInRectangle(this.gridLayout, x, y, width, height);
@@ -322,6 +325,7 @@ public class ControlifySettingsScreen extends Screen implements ScreenController
             this.controllerIcon.updateResource(iconSprite);
             //?} else {
             /*this.controllerIcon = ImageWidget.sprite(64, 64, iconSprite);
+            this.rebuildLayout();
             *///?}
         }
 
