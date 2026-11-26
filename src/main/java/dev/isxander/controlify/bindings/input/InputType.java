@@ -23,7 +23,7 @@ public record InputType<T extends Input>(String id, MapCodec<T> codec) implement
     public static final InputType<MultiInput> MULTI = new InputType<>(MultiInput.INPUT_ID, MultiInput.CODEC);
 
     public static final InputType<?>[] TYPES = {
-        InputType.BUTTON, InputType.AXIS, InputType.HAT, InputType.EMPTY, InputType.MULTI
+        InputType.BUTTON, InputType.AXIS, InputType.HAT, InputType.MULTI, InputType.EMPTY
     };
 
     public static <T extends StringRepresentable, E> MapCodec<E> createCodec(
