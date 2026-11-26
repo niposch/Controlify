@@ -2,6 +2,7 @@ package dev.isxander.controlify.controller;
 
 import dev.isxander.controlify.config.settings.profile.ProfileSettings;
 import dev.isxander.controlify.controller.battery.BatteryLevelComponent;
+import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.dualsense.DualSenseComponent;
 import dev.isxander.controlify.controller.haptic.HDHapticComponent;
 import dev.isxander.controlify.controller.info.ControllerInfo;
@@ -113,6 +114,11 @@ public class ControllerEntity extends ECSEntityImpl {
     @Contract(pure = true)
     public Optional<TouchpadComponent> touchpad() {
         return this.getComponent(TouchpadComponent.ID);
+    }
+
+    @Contract(pure = true)
+    public Optional<CapSenseComponent> capSense() {
+        return this.getComponent(CapSenseComponent.ID);
     }
 
     @Contract(pure = true)

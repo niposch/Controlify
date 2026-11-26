@@ -1,10 +1,13 @@
 package dev.isxander.controlify.config.settings.profile;
 
-import dev.isxander.controlify.config.dto.device.GyroCalibrationConfig;
 import dev.isxander.controlify.config.dto.profile.GyroConfig;
 import dev.isxander.controlify.controller.gyro.GyroButtonMode;
-import dev.isxander.controlify.controller.gyro.GyroStateC;
 import dev.isxander.controlify.controller.gyro.GyroYawMode;
+import net.minecraft.resources.Identifier;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 public class GyroSettings {
     public float lookSensitivity;
@@ -14,6 +17,8 @@ public class GyroSettings {
     public GyroButtonMode buttonMode;
     public GyroYawMode yawMode;
     public boolean flickStick;
+    public boolean activeWhileAiming;
+    public Set<Identifier> touchActivators;
 
     public GyroSettings(
             float lookSensitivity,
@@ -22,7 +27,9 @@ public class GyroSettings {
             boolean invertYaw,
             GyroButtonMode buttonMode,
             GyroYawMode yawMode,
-            boolean flickStick
+            boolean flickStick,
+            boolean activeWhileAiming,
+            Set<Identifier> touchActivators
     ) {
         this.lookSensitivity = lookSensitivity;
         this.relativeMode = relativeMode;
@@ -31,6 +38,8 @@ public class GyroSettings {
         this.buttonMode = buttonMode;
         this.yawMode = yawMode;
         this.flickStick = flickStick;
+        this.activeWhileAiming = activeWhileAiming;
+        this.touchActivators = new LinkedHashSet<>(touchActivators);
     }
 
     public static GyroSettings fromDTO(GyroConfig dto) {
@@ -41,7 +50,9 @@ public class GyroSettings {
                 dto.invertYaw(),
                 dto.buttonMode(),
                 dto.yawMode(),
-                dto.flickStick()
+                dto.flickStick(),
+                dto.activeWhileAiming(),
+                new LinkedHashSet<>(dto.touchActivators())
         );
     }
 
@@ -53,7 +64,9 @@ public class GyroSettings {
                 invertYaw,
                 buttonMode,
                 yawMode,
-                flickStick
+                flickStick,
+                activeWhileAiming,
+                List.copyOf(touchActivators)
         );
     }
 }

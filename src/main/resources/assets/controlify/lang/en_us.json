@@ -157,6 +157,15 @@
   "controlify.gui.gyro_requires_button.tooltip.invert": "Use gyroscope while the gyro bind is not pressed down.",
   "controlify.gui.gyro_requires_button.tooltip.toggle": "Toggle the use of gyroscope with the gyro bind.",
   "controlify.gui.gyro_requires_button.tooltip.off": "Always use the gyroscope.",
+  "controlify.gui.gyro_active_while_aiming": "Active While Aiming",
+  "controlify.gui.gyro_active_while_aiming.tooltip": "Automatically activates gyro aiming while using bows, crossbows, tridents, or spyglasses.",
+  "controlify.gui.gyro_touch_activator.tooltip": "Uses this capacitive touch sensor to activate or pause gyro aiming (depending on the Require Button mode).",
+  "controlify.gui.gyro_touch_activator.capsense.left_stick": "Touch: Left Stick",
+  "controlify.gui.gyro_touch_activator.capsense.right_stick": "Touch: Right Stick",
+  "controlify.gui.gyro_touch_activator.capsense.left_grip": "Touch: Left Grip",
+  "controlify.gui.gyro_touch_activator.capsense.right_grip": "Touch: Right Grip",
+  "controlify.gui.gyro_touch_activator.capsense.touchpad_1": "Touch: Touchpad 1",
+  "controlify.gui.gyro_touch_activator.capsense.touchpad_2": "Touch: Touchpad 2",
   "controlify.gui.flick_stick": "Flick Stick",
   "controlify.gui.flick_stick.tooltip": "Changes the behaviour of the look up/down/left/right binds to rotate the look direction 90 degrees in the respected direction upon press. This should be combined with gyro look to get the most accurate and fast aiming.",
   "controlify.gui.group.advanced": "Advanced",
@@ -253,6 +262,7 @@
   "controlify.controller_theme.xbox_one": "Xbox",
   "controlify.controller_theme.dualshock4": "PS4",
   "controlify.controller_theme.steam_deck": "Steam Deck",
+  "controlify.controller_theme.steam_controller": "Steam Controller",
 
   "controlify.bluetooth_warning.title": "Controller connected via Bluetooth",
   "controlify.bluetooth_warning.desc": "Some controllers may be missing features when connected via Bluetooth. For example, HD haptics on DualSense. If you think you are missing a feature, try using USB before reporting.",
@@ -432,6 +442,8 @@
 
   "controlify.input.controlify.steam_deck.controlify.button/touchpad_1": "Left Touchpad Click",
   "controlify.input.controlify.steam_deck.controlify.button/touchpad_2": "Right Touchpad Click",
+  "controlify.input.controlify.steam_controller.controlify.button/touchpad_1": "Left Touchpad Click",
+  "controlify.input.controlify.steam_controller.controlify.button/touchpad_2": "Right Touchpad Click",
   "controlify.input.controlify.dualsense.controlify.button/touchpad_1": "Touchpad Click",
   "controlify.input.controlify.dualshock4.controlify.button/touchpad_1": "Touchpad Click",
 

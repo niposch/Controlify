@@ -5,6 +5,7 @@ import com.sun.jna.Pointer;
 import com.sun.jna.ptr.ByteByReference;
 import com.sun.jna.ptr.FloatByReference;
 import com.sun.jna.ptr.IntByReference;
+import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.id.ControllerType;
 import dev.isxander.controlify.controller.touchpad.TouchpadComponent;
 import dev.isxander.controlify.controller.gyro.GyroComponent;
@@ -21,10 +22,14 @@ import dev.isxander.sdl3java.api.joystick.SDL_JoystickGUID;
 import dev.isxander.sdl3java.api.joystick.SDL_JoystickID;
 import dev.isxander.sdl3java.api.properties.SDL_PropertiesID;
 import dev.isxander.sdl3java.api.sensor.SDL_SensorType;
+import net.minecraft.resources.Identifier;
 import org.joml.Vector2f;
 
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import static dev.isxander.controlify.utils.CUtil.*;
@@ -39,21 +44,55 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
     private InputComponent inputComponent;
     private GyroComponent gyroComponent;
     private TouchpadComponent touchpadComponent;
+    private CapSenseComponent capSenseComponent;
 
     private final boolean isGryoSupported;
+    private final boolean isAccelSupported;
 
     private final int numTouchpads;
-    
+    private final Set<Identifier> supportedCapSensors;
+    private final int[] supportedHardwareCapSenseIndices;
+
     public SDL3GamepadDriver(SDL_Gamepad ptrController, SDL_JoystickID jid, ControllerType type, ControlifyLogger logger) {
         super(ptrController, jid, type, logger);
- 
+
         this.isGryoSupported = SDL_GamepadHasSensor(ptrController, SDL_SensorType.SDL_SENSOR_GYRO);
+        this.isAccelSupported = SDL_GamepadHasSensor(ptrController, SDL_SensorType.SDL_SENSOR_ACCEL);
         this.numTouchpads = SDL_GetNumGamepadTouchpads(ptrController);
 
         if (this.isGryoSupported) {
             SDL_SetGamepadSensorEnabled(ptrController, SDL_SensorType.SDL_SENSOR_GYRO, true);
         }
+        if (this.isAccelSupported) {
+            SDL_SetGamepadSensorEnabled(ptrController, SDL_SensorType.SDL_SENSOR_ACCEL, true);
+        }
 
+        Set<Identifier> capSensors = new LinkedHashSet<>();
+        List<Integer> hwCapSense = new ArrayList<>();
+        if (SDL3Extra.hasCapSenseSupport()) {
+            for (int i = 0; i < SDL3Extra.SDL_GAMEPAD_CAPSENSE_COUNT; i++) {
+                Identifier sensorId = capSenseIdForIndex(i);
+                if (sensorId != null && SDL3Extra.SDL_GamepadHasCapSense(ptrController, i)) {
+                    capSensors.add(sensorId);
+                    hwCapSense.add(i);
+                }
+            }
+        }
+        for (int i = 0; i < this.numTouchpads; i++) {
+            capSensors.add(GamepadInputs.touchpadCapSense(i));
+        }
+        this.supportedCapSensors = Set.copyOf(capSensors);
+        this.supportedHardwareCapSenseIndices = hwCapSense.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static Identifier capSenseIdForIndex(int index) {
+        return switch (index) {
+            case SDL3Extra.SDL_GAMEPAD_CAPSENSE_LEFT_STICK -> GamepadInputs.LEFT_STICK_CAPSENSE;
+            case SDL3Extra.SDL_GAMEPAD_CAPSENSE_RIGHT_STICK -> GamepadInputs.RIGHT_STICK_CAPSENSE;
+            case SDL3Extra.SDL_GAMEPAD_CAPSENSE_LEFT_GRIP -> GamepadInputs.LEFT_GRIP_CAPSENSE;
+            case SDL3Extra.SDL_GAMEPAD_CAPSENSE_RIGHT_GRIP -> GamepadInputs.RIGHT_GRIP_CAPSENSE;
+            default -> null;
+        };
     }
 
     @Override
@@ -71,9 +110,13 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
                         controller.info().type().mappingId()
                 )
         );
-        
+
         if (this.isGryoSupported) {
             controller.setComponent(this.gyroComponent = new GyroComponent());
+        }
+
+        if (!this.supportedCapSensors.isEmpty()) {
+            controller.setComponent(this.capSenseComponent = new CapSenseComponent(this.supportedCapSensors));
         }
 
         if (this.numTouchpads > 0) {
@@ -89,14 +132,15 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
             ));
         }
     }
-    
+
     @Override
     public void update(ControllerEntity controller, boolean outOfFocus) {
         super.update(controller, outOfFocus);
-        
+
         this.updateInput();
         this.updateGyro();
         this.updateTouchpad();
+        this.updateCapSense();
     }
 
     private void updateInput() {
@@ -157,6 +201,16 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
     private void updateGyro() {
         if (!isGryoSupported) return;
 
+        if (isAccelSupported) {
+            float[] accel = new float[3];
+            try (Memory memory = new Memory(accel.length * Float.BYTES)) {
+                if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_ACCEL, memory, 3)) {
+                    memory.read(0, accel, 0, accel.length);
+                    this.gyroComponent.updateAccel(accel[0], accel[1], accel[2]);
+                }
+            }
+        }
+
         float[] gyro = new float[3];
 
         try (Memory memory = new Memory(gyro.length * Float.BYTES)) {
@@ -170,6 +224,29 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
                 CUtil.LOGGER.error("Could not get gyro data: {}", SDL_GetError());
             }
         }
+    }
+
+    private void updateCapSense() {
+        if (this.capSenseComponent == null) return;
+
+        Set<Identifier> touched = new HashSet<>();
+        for (int idx : this.supportedHardwareCapSenseIndices) {
+            if (SDL3Extra.SDL_GetGamepadCapSense(ptrController, idx)) {
+                Identifier id = capSenseIdForIndex(idx);
+                if (id != null) {
+                    touched.add(id);
+                }
+            }
+        }
+        if (this.touchpadComponent != null) {
+            Touchpads.Touchpad[] pads = this.touchpadComponent.touchpads();
+            for (int i = 0; i < pads.length; i++) {
+                if (!pads[i].fingersNow().isEmpty()) {
+                    touched.add(GamepadInputs.touchpadCapSense(i));
+                }
+            }
+        }
+        this.capSenseComponent.updateTouched(touched);
     }
 
     private void updateTouchpad() {

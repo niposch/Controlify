@@ -1,0 +1,9 @@
+{
+  "gyro": {
+    "touch_activators": [
+      "controlify:capsense/left_grip",
+      "controlify:capsense/right_grip",
+      "controlify:capsense/right_stick"
+    ]
+  }
+}

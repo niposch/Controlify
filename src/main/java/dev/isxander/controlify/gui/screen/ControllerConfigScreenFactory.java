@@ -537,7 +537,6 @@ public class ControllerConfigScreenFactory {
                         .formatValue(percentOrOffFormatter))
                 .addListener((opt, event) -> gyroOptions.forEach(o -> {
                     o.setAvailable(opt.pendingValue() > 0);
-                    o.requestSetDefault();
                 }))
                 .build());
         var relativeModeOpt = Option.<Boolean>createBuilder()
@@ -603,6 +602,43 @@ public class ControllerConfigScreenFactory {
             gyroOptions.add(opt);
             return opt;
         }));
+        gyroGroup.option(Util.make(() -> {
+            var opt = Option.<Boolean>createBuilder()
+                    .name(Component.translatable("controlify.gui.gyro_active_while_aiming"))
+                    .description(OptionDescription.of(Component.translatable("controlify.gui.gyro_active_while_aiming.tooltip")))
+                    .binding(defaults.gyro.activeWhileAiming, () -> settings.gyro.activeWhileAiming, v -> settings.gyro.activeWhileAiming = v)
+                    .controller(TickBoxControllerBuilder::create)
+                    .available(gyroSensitivity.pendingValue() > 0)
+                    .build();
+            gyroOptions.add(opt);
+            return opt;
+        }));
+        controller.flatMap(ControllerEntity::capSense).ifPresent(capSense -> {
+            for (Identifier sensor : capSense.sensors().stream().sorted().toList()) {
+                var opt = Option.<Boolean>createBuilder()
+                        .name(Component.translatableWithFallback(
+                                "controlify.gui.gyro_touch_activator." + sensor.getPath().replace('/', '.'),
+                                sensor.toString()
+                        ))
+                        .description(OptionDescription.of(Component.translatable("controlify.gui.gyro_touch_activator.tooltip")))
+                        .binding(
+                                defaults.gyro.touchActivators.contains(sensor),
+                                () -> settings.gyro.touchActivators.contains(sensor),
+                                v -> {
+                                    if (v) {
+                                        settings.gyro.touchActivators.add(sensor);
+                                    } else {
+                                        settings.gyro.touchActivators.remove(sensor);
+                                    }
+                                }
+                        )
+                        .controller(TickBoxControllerBuilder::create)
+                        .available(gyroSensitivity.pendingValue() > 0)
+                        .build();
+                gyroOptions.add(opt);
+                gyroGroup.option(opt);
+            }
+        });
         gyroGroup.option(Util.make(() -> {
             var opt = Option.<Boolean>createBuilder()
                     .name(Component.translatable("controlify.gui.flick_stick"))

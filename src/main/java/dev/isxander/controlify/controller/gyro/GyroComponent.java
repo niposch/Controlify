@@ -37,9 +37,13 @@ public class GyroComponent extends ECSComponentImpl {
         return this.gyroState;
     }
 
+    public void updateAccel(float x, float y, float z) {
+        calibrator.updateAccel(x, y, z);
+    }
+
     public void setState(GyroStateC state) {
         // Update the calibrator with the raw reading
-        calibrator.update(state);
+        calibrator.update(System.nanoTime(), state);
         // Store the calibrated state
         this.gyroState = calibrator.applyCalibration(state);
 

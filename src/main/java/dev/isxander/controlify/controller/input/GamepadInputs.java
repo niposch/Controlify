@@ -64,6 +64,16 @@ public final class GamepadInputs {
     public static final Identifier TOUCHPAD_1_BUTTON = button("touchpad_1");
     public static final Identifier TOUCHPAD_2_BUTTON = button("touchpad_2");
 
+    // CAPACITIVE TOUCH SENSORS (e.g. Steam Controller 2026, Steam Deck)
+    public static final Identifier LEFT_STICK_CAPSENSE = capsense("left_stick");
+    public static final Identifier RIGHT_STICK_CAPSENSE = capsense("right_stick");
+    public static final Identifier LEFT_GRIP_CAPSENSE = capsense("left_grip");
+    public static final Identifier RIGHT_GRIP_CAPSENSE = capsense("right_grip");
+
+    public static Identifier touchpadCapSense(int touchpadIndex) {
+        return capsense("touchpad_" + (touchpadIndex + 1));
+    }
+
     public static final Set<DeadzoneGroup> DEADZONE_GROUPS = Sets.newLinkedHashSet(List.of(
             new DeadzoneGroup(CUtil.rl("left_stick"), List.of(
                     LEFT_STICK_AXIS_UP,
@@ -96,5 +106,8 @@ public final class GamepadInputs {
     }
     private static Identifier hat(String id) {
         return CUtil.rl("hat/" + id);
+    }
+    private static Identifier capsense(String id) {
+        return CUtil.rl("capsense/" + id);
     }
 }

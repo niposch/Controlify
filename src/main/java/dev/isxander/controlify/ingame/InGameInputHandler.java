@@ -6,6 +6,7 @@ import dev.isxander.controlify.api.event.ControlifyEvents;
 import dev.isxander.controlify.bindings.ControlifyBindings;
 import dev.isxander.controlify.config.settings.profile.GyroSettings;
 import dev.isxander.controlify.config.settings.profile.InputSettings;
+import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.gyro.GyroState;
 import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.controller.gyro.GyroButtonMode;
@@ -351,11 +352,14 @@ public class InGameInputHandler {
         GyroSettings settings = gyro.settings();
         var gyroButton = ControlifyBindings.GYRO_BUTTON.on(controller);
 
-        if (settings.buttonMode.equals(GyroButtonMode.ON) && (!gyroButton.digitalNow() && !aiming)) {
+        boolean aimingActive = settings.activeWhileAiming && aiming;
+        boolean held = gyroButton.digitalNow() || isAnyGyroTouchActivatorTouched(settings);
+
+        if (settings.buttonMode.equals(GyroButtonMode.ON) && (!held && !aimingActive)) {
             gyroInput.set(0);
-        } else if(settings.buttonMode.equals(GyroButtonMode.INVERT) && (gyroButton.digitalNow() && !aiming)) {
+        } else if (settings.buttonMode.equals(GyroButtonMode.INVERT) && (held && !aimingActive)) {
             gyroInput.set(0);
-        } else if(settings.buttonMode.equals(GyroButtonMode.TOGGLE) && (!gyroToggledOn && !aiming)) {
+        } else if (settings.buttonMode.equals(GyroButtonMode.TOGGLE) && (!gyroToggledOn && !aimingActive)) {
             gyroInput.set(0);
         } else {
             if (settings.relativeMode)
@@ -364,8 +368,8 @@ public class InGameInputHandler {
                 gyroInput.set(gyro.getState());
         }
 
-        if(settings.buttonMode.equals(GyroButtonMode.TOGGLE) && gyroButton.justPressed()) {
-           gyroToggledOn = !gyroToggledOn;
+        if (settings.buttonMode.equals(GyroButtonMode.TOGGLE) && gyroButton.justPressed()) {
+            gyroToggledOn = !gyroToggledOn;
         }
 
         // convert radians per second into degrees per tick
@@ -380,6 +384,22 @@ public class InGameInputHandler {
             case ROLL -> -thisInput.roll();
             case BOTH -> -thisInput.yaw() - thisInput.roll();
         } * (settings.invertYaw ? -1 : 1);
+    }
+
+    private boolean isAnyGyroTouchActivatorTouched(GyroSettings settings) {
+        if (settings.buttonMode == GyroButtonMode.TOGGLE || settings.touchActivators.isEmpty()) {
+            return false;
+        }
+        CapSenseComponent capSense = controller.capSense().orElse(null);
+        if (capSense == null) {
+            return false;
+        }
+        for (var sensor : settings.touchActivators) {
+            if (capSense.isTouched(sensor)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     protected void handleFlickStick(LocalPlayer player) {

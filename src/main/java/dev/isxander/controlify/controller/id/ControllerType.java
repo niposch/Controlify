@@ -26,4 +26,8 @@ public record ControllerType(@Nullable String friendlyName, String mappingId, Id
     public boolean isSteamDeck() {
         return namespace.equals(SteamDeckUtil.STEAM_DECK_NAMESPACE);
     }
+
+    public boolean isSteamController() {
+        return namespace.equals(CUtil.rl("steam_controller"));
+    }
 }

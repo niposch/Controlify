@@ -76,6 +76,7 @@ public class DebugDump {
                 dump.line("Trigger rumble supported: ", controller.triggerRumble().isPresent());
                 dump.line("Battery level: ", controller.batteryLevel().map(b -> b.getBatteryLevel().toString()).orElse("UNSUPPORTED"));
                 dump.line("Gyro supported: ", controller.gyro().isPresent());
+                dump.line("CapSense sensors: ", controller.capSense().map(c -> c.sensors().toString()).orElse("NONE"));
                 dump.line("Touchpads supported: ", controller.touchpad().map(touchpad -> touchpad.touchpads().length).orElse(0));
                 dump.line("HD haptics supported: ", controller.hdHaptics().isPresent());
                 dump.line("Log:").pushIndent().line(controller.getLogger().export()).popIndent();
