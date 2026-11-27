@@ -801,6 +801,25 @@ public class Controlify implements ControlifyApi {
         }
     }
 
+    public void pollFrame() {
+        if (controllerManager == null) {
+            return;
+        }
+        boolean outOfFocus = !config().getSettings().globalSettings().outOfFocusInput && !minecraft.isWindowActive();
+        controllerManager.pollFrame(outOfFocus);
+    }
+
+    public void onRenderFrame(float tickDelta) {
+        if (multiplayer.isMultiplayerMode()) {
+            return;
+        }
+        pollFrame();
+        inGameInputHandler().ifPresent(ih -> ih.processPlayerLook(tickDelta));
+        if (virtualMouseHandler != null) {
+            virtualMouseHandler.updateMouse();
+        }
+    }
+
     public void tickSessionController(ControllerEntity controller, boolean outOfFocus) {
         Set<BindContext> previousContexts = this.thisTickContexts;
         this.thisTickContexts = BindContext.CONTEXTS.values().stream()

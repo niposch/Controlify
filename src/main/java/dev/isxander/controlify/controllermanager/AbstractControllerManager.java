@@ -85,6 +85,13 @@ public abstract class AbstractControllerManager implements ControllerManager {
         }
     }
 
+    @Override
+    public void pollFrame(boolean outOfFocus) {
+        for (ControllerEntity controller : controllersByUid.values()) {
+            controller.pollFrame(outOfFocus);
+        }
+    }
+
     protected void onControllerConnected(ControllerEntity controller, boolean hotplug) {
         logger.log("Controller connected: {}", ControllerUtils.createControllerString(controller));
 

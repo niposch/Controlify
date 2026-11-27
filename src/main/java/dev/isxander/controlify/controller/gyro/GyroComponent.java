@@ -55,6 +55,14 @@ public class GyroComponent extends ECSComponentImpl {
         }
     }
 
+    /**
+     * Updates the live calibrated gyro state on each render frame without advancing
+     * the 20 TPS rolling bias calibrator or config save cadence.
+     */
+    public void setFrameState(GyroStateC state) {
+        this.gyroState = calibrator.applyCalibration(state);
+    }
+
     private void saveCalibrationIfChanged() {
         GyroStateC currentBias = calibrator.getCurrentBias();
 

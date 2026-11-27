@@ -97,10 +97,7 @@ public abstract class MinecraftMixin implements InitialScreenRegistryDuck {
 
     @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MouseHandler;handleAccumulatedMovement()V"))
     private void doPlayerLook(boolean tick, CallbackInfo ci) {
-        if (Controlify.instance().multiplayer().isMultiplayerMode()) {
-            return;
-        }
-        Controlify.instance().inGameInputHandler().ifPresent(ih -> ih.processPlayerLook(getTickDelta()));
+        Controlify.instance().onRenderFrame(getTickDelta());
     }
 
     @Inject(

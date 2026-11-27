@@ -81,8 +81,15 @@ public interface ControlifyMultiplayerApi {
     void tickSession(@NotNull ControlifyPlayerSession session, boolean outOfFocus);
 
     /**
+     * Polls all connected hardware controllers once per render frame for low-latency continuous
+     * inputs (sticks, gyro, touchpads, CapSense) and between-tick button press latching.
+     * Call once per frame before iterating over player sessions with {@link #processSessionLook}.
+     */
+    default void pollFrame() {}
+
+    /**
      * Applies per-frame smooth camera look input (right stick, gyro, touchpad) and per-frame
-     * virtual mouse cursor interpolation for a session against the currently active
+     * virtual mouse cursor movement for a session against the currently active
      * {@code Minecraft.getInstance()} player and screen.
      */
     void processSessionLook(@NotNull ControlifyPlayerSession session, float deltaTicks);
@@ -134,6 +141,18 @@ public interface ControlifyMultiplayerApi {
             @NotNull java.util.Set<String> pressedButtonNames,
             @NotNull java.util.Map<String, Float> axisValues
     );
+
+    /**
+     * Pushes a live per-render-frame synthetic gamepad state snapshot into a registered virtual
+     * controller (updating live stick/axis state and latching button presses for the next 20 TPS tick).
+     */
+    default void pushVirtualControllerFrameState(
+            @NotNull String uid,
+            @NotNull java.util.Set<String> pressedButtonNames,
+            @NotNull java.util.Map<String, Float> axisValues
+    ) {
+        pushVirtualControllerState(uid, pressedButtonNames, axisValues);
+    }
 
     void unregisterVirtualController(@NotNull String uid);
 

@@ -2,6 +2,7 @@ package dev.isxander.controlify.driver.glfw;
 
 import dev.isxander.controlify.controller.info.DriverNameComponent;
 import dev.isxander.controlify.controller.info.GUIDComponent;
+import dev.isxander.controlify.controller.input.ControllerState;
 import dev.isxander.controlify.controller.input.HatState;
 import dev.isxander.controlify.controller.input.JoystickInputs;
 import dev.isxander.controlify.controller.ControllerEntity;
@@ -52,7 +53,12 @@ public class GLFWJoystickDriver implements Driver {
 
     @Override
     public void update(ControllerEntity controller, boolean outOfFocus) {
-        this.updateInput();
+        this.inputComponent.pushState(readInputState());
+    }
+
+    @Override
+    public void pollFrame(ControllerEntity controller, boolean outOfFocus) {
+        this.inputComponent.pushFrameState(outOfFocus ? ControllerState.EMPTY : readInputState());
     }
 
     @Override
@@ -60,7 +66,7 @@ public class GLFWJoystickDriver implements Driver {
 
     }
 
-    private void updateInput() {
+    private ControllerStateImpl readInputState() {
         GLFWJoystickState glfwState = this.getJoystickState();
 
         ControllerStateImpl state = new ControllerStateImpl();
@@ -92,7 +98,7 @@ public class GLFWJoystickDriver implements Driver {
             state.setHat(JoystickInputs.hat(i), hatState);
         }
 
-        this.inputComponent.pushState(state);
+        return state;
     }
 
     private GLFWJoystickState getJoystickState() {

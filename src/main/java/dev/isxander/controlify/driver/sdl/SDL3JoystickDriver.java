@@ -3,6 +3,7 @@ package dev.isxander.controlify.driver.sdl;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
 import dev.isxander.controlify.controller.id.ControllerType;
+import dev.isxander.controlify.controller.input.ControllerState;
 import dev.isxander.controlify.controller.input.HatState;
 import dev.isxander.controlify.controller.input.InputComponent;
 import dev.isxander.controlify.controller.input.JoystickInputs;
@@ -47,10 +48,18 @@ public class SDL3JoystickDriver extends SDLCommonDriver<SDL_Joystick> {
     public void update(ControllerEntity controller, boolean outOfFocus) {
         super.update(controller, outOfFocus);
 
-        this.updateInput();
+        this.inputComponent.pushState(readInputState());
     }
 
-    private void updateInput() {
+    @Override
+    public void pollFrame(ControllerEntity controller, boolean outOfFocus) {
+        if (ptrController == null) {
+            return;
+        }
+        this.inputComponent.pushFrameState(outOfFocus ? ControllerState.EMPTY : readInputState());
+    }
+
+    private ControllerStateImpl readInputState() {
         ControllerStateImpl state = new ControllerStateImpl();
 
         for (int i = 0; i < numAxes; i++) {
@@ -81,7 +90,7 @@ public class SDL3JoystickDriver extends SDLCommonDriver<SDL_Joystick> {
             state.setHat(JoystickInputs.hat(i), hatState);
         }
 
-        this.inputComponent.pushState(state);
+        return state;
     }
 
     private static float mapShortToFloat(short value) {

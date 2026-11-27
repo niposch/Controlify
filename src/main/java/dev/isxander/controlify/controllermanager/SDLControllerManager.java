@@ -121,6 +121,14 @@ public class SDLControllerManager extends AbstractControllerManager {
     }
 
     @Override
+    public void pollFrame(boolean outOfFocus) {
+        if (!outOfFocus) {
+            SDL_UpdateGamepads();
+        }
+        super.pollFrame(outOfFocus);
+    }
+
+    @Override
     public void discoverControllers() {
         logger.debugLog("Discovering controllers...");
 

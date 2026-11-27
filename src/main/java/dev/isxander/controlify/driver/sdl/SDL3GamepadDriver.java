@@ -9,6 +9,8 @@ import dev.isxander.controlify.controller.capsense.CapSenseComponent;
 import dev.isxander.controlify.controller.id.ControllerType;
 import dev.isxander.controlify.controller.touchpad.TouchpadComponent;
 import dev.isxander.controlify.controller.gyro.GyroComponent;
+import dev.isxander.controlify.controller.gyro.GyroStateC;
+import dev.isxander.controlify.controller.input.ControllerState;
 import dev.isxander.controlify.controller.input.GamepadInputs;
 import dev.isxander.controlify.controller.gyro.GyroState;
 import dev.isxander.controlify.controller.*;
@@ -53,11 +55,20 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
     private final Set<Identifier> supportedCapSensors;
     private final int[] supportedHardwareCapSenseIndices;
 
+    // Reusable native scratch buffers to avoid per-frame allocations during high-FPS polling
+    private final Memory sensorBuffer;
+    private final float[] sensorScratch = new float[3];
+    private final ByteByReference fingerStateRef = new ByteByReference();
+    private final FloatByReference fingerXRef = new FloatByReference();
+    private final FloatByReference fingerYRef = new FloatByReference();
+    private final FloatByReference fingerPressureRef = new FloatByReference();
+
     public SDL3GamepadDriver(SDL_Gamepad ptrController, SDL_JoystickID jid, ControllerType type, ControlifyLogger logger) {
         super(ptrController, jid, type, logger);
 
         this.isGryoSupported = SDL_GamepadHasSensor(ptrController, SDL_SensorType.SDL_SENSOR_GYRO);
         this.isAccelSupported = SDL_GamepadHasSensor(ptrController, SDL_SensorType.SDL_SENSOR_ACCEL);
+        this.sensorBuffer = (this.isGryoSupported || this.isAccelSupported) ? new Memory(3L * Float.BYTES) : null;
         this.numTouchpads = SDL_GetNumGamepadTouchpads(ptrController);
 
         if (this.isGryoSupported) {
@@ -145,22 +156,66 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         this.updateInput();
         this.updateGyro();
         this.updateTouchpad();
-        this.updateCapSense();
+        this.updateCapSense(false);
+    }
+
+    @Override
+    public void pollFrame(ControllerEntity controller, boolean outOfFocus) {
+        if (ptrController == null) {
+            return;
+        }
+        if (outOfFocus) {
+            this.inputComponent.pushFrameState(ControllerState.EMPTY);
+            if (this.gyroComponent != null) {
+                this.gyroComponent.setFrameState(GyroStateC.ZERO);
+            }
+            if (this.touchpadComponent != null) {
+                for (Touchpads.Touchpad pad : this.touchpadComponent.touchpads()) {
+                    pad.pushFrameFingers(List.of());
+                }
+            }
+            return;
+        }
+
+        this.inputComponent.pushFrameState(readInputState());
+        this.updateGyroFrame();
+        this.updateTouchpadFrame();
+        this.updateCapSense(true);
+    }
+
+    @Override
+    public void close() {
+        try {
+            super.close();
+        } finally {
+            if (this.sensorBuffer != null) {
+                this.sensorBuffer.close();
+            }
+        }
     }
 
     private void updateInput() {
+        this.inputComponent.pushState(readInputState());
+    }
+
+    private ControllerStateImpl readInputState() {
         ControllerStateImpl state = new ControllerStateImpl();
         // Axis values are in the range [-32768, 32767] (short)
         // https://wiki.libsdl.org/SDL3/SDL_GameControllerGetAxis
-        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_RIGHT, positiveAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTX))));
-        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_LEFT, negativeAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTX))));
-        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_UP, negativeAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTY))));
-        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_DOWN, positiveAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTY))));
+        float leftX = mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTX));
+        float leftY = mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFTY));
+        float rightX = mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTX));
+        float rightY = mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTY));
 
-        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_RIGHT, positiveAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTX))));
-        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_LEFT, negativeAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTX))));
-        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_UP, negativeAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTY))));
-        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_DOWN, positiveAxis(mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_RIGHTY))));
+        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_RIGHT, positiveAxis(leftX));
+        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_LEFT, negativeAxis(leftX));
+        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_UP, negativeAxis(leftY));
+        state.setAxis(GamepadInputs.LEFT_STICK_AXIS_DOWN, positiveAxis(leftY));
+
+        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_RIGHT, positiveAxis(rightX));
+        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_LEFT, negativeAxis(rightX));
+        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_UP, negativeAxis(rightY));
+        state.setAxis(GamepadInputs.RIGHT_STICK_AXIS_DOWN, positiveAxis(rightY));
 
         // Triggers are in the range [0, 32767] (thanks SDL!)
         state.setAxis(GamepadInputs.LEFT_TRIGGER_AXIS, mapShortToFloat(SDL_GetGamepadAxis(ptrController, SDL_GAMEPAD_AXIS_LEFT_TRIGGER)));
@@ -200,38 +255,41 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         state.setButton(GamepadInputs.RIGHT_PADDLE_2_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2));
         state.setButton(GamepadInputs.TOUCHPAD_1_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_TOUCHPAD));
 
-        this.inputComponent.pushState(state);
+        return state;
     }
-    
+
     private void updateGyro() {
-        if (!isGryoSupported) return;
+        if (!isGryoSupported || sensorBuffer == null) return;
 
         if (isAccelSupported) {
-            float[] accel = new float[3];
-            try (Memory memory = new Memory(accel.length * Float.BYTES)) {
-                if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_ACCEL, memory, 3)) {
-                    memory.read(0, accel, 0, accel.length);
-                    this.gyroComponent.updateAccel(accel[0], accel[1], accel[2]);
-                }
+            if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_ACCEL, sensorBuffer, 3)) {
+                sensorBuffer.read(0, sensorScratch, 0, 3);
+                this.gyroComponent.updateAccel(sensorScratch[0], sensorScratch[1], sensorScratch[2]);
             }
         }
 
-        float[] gyro = new float[3];
-
-        try (Memory memory = new Memory(gyro.length * Float.BYTES)) {
-            if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_GYRO, memory, 3)) {
-                memory.read(0, gyro, 0, gyro.length);
-
-                this.gyroComponent.setState(
-                        new GyroState(gyro[0], gyro[1], gyro[2])
-                );
-            } else {
-                CUtil.LOGGER.error("Could not get gyro data: {}", SDL_GetError());
-            }
+        if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_GYRO, sensorBuffer, 3)) {
+            sensorBuffer.read(0, sensorScratch, 0, 3);
+            this.gyroComponent.setState(
+                    new GyroState(sensorScratch[0], sensorScratch[1], sensorScratch[2])
+            );
+        } else {
+            CUtil.LOGGER.error("Could not get gyro data: {}", SDL_GetError());
         }
     }
 
-    private void updateCapSense() {
+    private void updateGyroFrame() {
+        if (!isGryoSupported || sensorBuffer == null) return;
+
+        if (SDL_GetGamepadSensorData(ptrController, SDL_SENSOR_GYRO, sensorBuffer, 3)) {
+            sensorBuffer.read(0, sensorScratch, 0, 3);
+            this.gyroComponent.setFrameState(
+                    new GyroState(sensorScratch[0], sensorScratch[1], sensorScratch[2])
+            );
+        }
+    }
+
+    private void updateCapSense(boolean useLiveTouchpad) {
         if (this.capSenseComponent == null) return;
 
         Set<Identifier> touched = new HashSet<>();
@@ -246,7 +304,8 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         if (this.touchpadComponent != null) {
             Touchpads.Touchpad[] pads = this.touchpadComponent.touchpads();
             for (int i = 0; i < pads.length; i++) {
-                if (!pads[i].fingersNow().isEmpty()) {
+                List<Touchpads.Finger> activeFingers = useLiveTouchpad ? pads[i].liveFingersNow() : pads[i].fingersNow();
+                if (!activeFingers.isEmpty()) {
                     touched.add(GamepadInputs.touchpadCapSense(i));
                 }
             }
@@ -259,30 +318,36 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
 
         for (int touchpadIdx = 0; touchpadIdx < numTouchpads; touchpadIdx++) {
             Touchpads.Touchpad touchpad = this.touchpadComponent.touchpads()[touchpadIdx];
-
-            List<Touchpads.Finger> fingers = new ArrayList<>();
-            for (int fingerIdx = 0; fingerIdx < touchpad.maxFingers(); fingerIdx++) {
-                var fingerState = new ByteByReference();
-                var x = new FloatByReference();
-                var y = new FloatByReference();
-                var pressure = new FloatByReference();
-
-                if (!SDL3Extra.SDL_GetGamepadTouchpadFinger(ptrController, touchpadIdx, fingerIdx, fingerState, x, y, pressure)) {
-                    CUtil.LOGGER.error("Failed to fetch touchpad finger: {}", SDL_GetError());
-                } else if (fingerState.getValue() != 0) {
-                    fingers.add(
-                            new Touchpads.Finger(
-                                    fingerIdx,
-                                    // SDL already returns the correct range for touchpad position and pressure
-                                    new Vector2f(x.getValue(), y.getValue()),
-                                    pressure.getValue()
-                            )
-                    );
-                }
-            }
-
-            touchpad.pushFingers(fingers);
+            touchpad.pushFingers(readTouchpadFingers(touchpadIdx, touchpad.maxFingers()));
         }
+    }
+
+    private void updateTouchpadFrame() {
+        if (numTouchpads < 1) return;
+
+        for (int touchpadIdx = 0; touchpadIdx < numTouchpads; touchpadIdx++) {
+            Touchpads.Touchpad touchpad = this.touchpadComponent.touchpads()[touchpadIdx];
+            touchpad.pushFrameFingers(readTouchpadFingers(touchpadIdx, touchpad.maxFingers()));
+        }
+    }
+
+    private List<Touchpads.Finger> readTouchpadFingers(int touchpadIdx, int maxFingers) {
+        List<Touchpads.Finger> fingers = new ArrayList<>(maxFingers);
+        for (int fingerIdx = 0; fingerIdx < maxFingers; fingerIdx++) {
+            if (!SDL3Extra.SDL_GetGamepadTouchpadFinger(ptrController, touchpadIdx, fingerIdx, fingerStateRef, fingerXRef, fingerYRef, fingerPressureRef)) {
+                CUtil.LOGGER.error("Failed to fetch touchpad finger: {}", SDL_GetError());
+            } else if (fingerStateRef.getValue() != 0) {
+                fingers.add(
+                        new Touchpads.Finger(
+                                fingerIdx,
+                                // SDL already returns the correct range for touchpad position and pressure
+                                new Vector2f(fingerXRef.getValue(), fingerYRef.getValue()),
+                                fingerPressureRef.getValue()
+                        )
+                );
+            }
+        }
+        return fingers;
     }
 
     @Override

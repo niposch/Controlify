@@ -239,6 +239,14 @@ public class InputBindingImpl implements InputBinding {
     }
 
     @Override
+    public float liveAnalogueNow() {
+        if (this.inputComponent == null) {
+            return this.analogueNow();
+        }
+        return this.boundInput().state(this.inputComponent.liveStateNow());
+    }
+
+    @Override
     public float analoguePrev() {
         return this.analoguePrev.get();
     }

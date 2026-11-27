@@ -163,6 +163,10 @@ public class ControllerEntity extends ECSEntityImpl {
         this.driver.update(this, outOfFocus);
     }
 
+    public void pollFrame(boolean outOfFocus) {
+        this.driver.pollFrame(this, outOfFocus);
+    }
+
     public void close() {
         this.driver.close();
     }

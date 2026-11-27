@@ -11,6 +11,8 @@ public interface ControllerManager {
 
     void tick(boolean outOfFocus);
 
+    default void pollFrame(boolean outOfFocus) {}
+
     boolean probeConnectedControllers();
 
     List<ControllerEntity> getConnectedControllers();

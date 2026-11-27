@@ -28,6 +28,13 @@ public class CompoundDriver implements Driver {
     }
 
     @Override
+    public void pollFrame(ControllerEntity controller, boolean outOfFocus) {
+        for (Driver driver : drivers) {
+            driver.pollFrame(controller, outOfFocus);
+        }
+    }
+
+    @Override
     public void close() {
         for (Driver driver : drivers) {
             driver.close();

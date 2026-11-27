@@ -160,6 +160,17 @@ public interface InputBinding {
     float analogueNow();
 
     /**
+     * Evaluates this binding's current analogue value directly from the controller's live
+     * per-render-frame state (updated every frame by hardware drivers) rather than the
+     * 20 TPS tick history. Ideal for continuous look and virtual cursor movement.
+     *
+     * @return the live analogue state (0-1, never negative)
+     */
+    default float liveAnalogueNow() {
+        return this.analogueNow();
+    }
+
+    /**
      * Equivalent to calling
      * <pre><code>
      *     StateAccess stateAccess = binding.createStateAccess(1);

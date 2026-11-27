@@ -6,6 +6,7 @@ import dev.isxander.controlify.api.bind.InputBinding;
 import dev.isxander.controlify.config.settings.device.DeviceSettings;
 import dev.isxander.controlify.config.settings.profile.InputSettings;
 import dev.isxander.controlify.controller.*;
+import dev.isxander.controlify.controller.impl.ControllerStateImpl;
 import dev.isxander.controlify.controller.impl.ECSComponentImpl;
 import dev.isxander.controlify.controller.input.mapping.ControllerMapping;
 import dev.isxander.controlify.utils.CUtil;
@@ -24,10 +25,14 @@ public class InputComponent extends ECSComponentImpl {
 
     private ControllerState
             stateNow = ControllerState.EMPTY,
-            stateThen = ControllerState.EMPTY;
+            stateThen = ControllerState.EMPTY,
+            liveStateNow = ControllerState.EMPTY;
     private DeadzoneControllerStateView
             deadzoneStateNow,
-            deadzoneStateThen;
+            deadzoneStateThen,
+            liveDeadzoneStateNow;
+    private final Set<Identifier> latchedButtonsPressed = new HashSet<>();
+    private final Map<Identifier, Float> latchedTriggerPeaks = new HashMap<>(4);
 
     private final int buttonCount, axisCount, hatCount;
     private final Map<Identifier, DeadzoneGroup> deadzoneAxes;
@@ -66,6 +71,14 @@ public class InputComponent extends ECSComponentImpl {
         return this.deadzoneStateThen;
     }
 
+    /**
+     * Live per-render-frame controller state with deadzones applied.
+     * Updated every render frame by hardware drivers (and also synced on every 20 TPS tick / virtual push).
+     */
+    public ControllerStateView liveStateNow() {
+        return this.liveDeadzoneStateNow;
+    }
+
     public ControllerState rawStateNow() {
         return this.stateNow;
     }
@@ -74,19 +87,115 @@ public class InputComponent extends ECSComponentImpl {
         return this.stateThen;
     }
 
+    public ControllerState rawLiveStateNow() {
+        return this.liveStateNow;
+    }
+
+    /**
+     * Updates the live per-render-frame controller state without advancing 20 TPS binding history,
+     * while latching any digital button or trigger presses observed between ticks so quick taps
+     * are never dropped on the next 20 TPS tick.
+     */
+    public void pushFrameState(ControllerState state) {
+        ControllerMapping mapping = getDeviceMapping();
+        if (mapping != null) {
+            state = mapping.mapState(state);
+        }
+
+        this.liveStateNow = state;
+        this.liveDeadzoneStateNow = new DeadzoneControllerStateView(this.liveStateNow, this);
+
+        for (Identifier button : state.getButtons()) {
+            if (state.isButtonDown(button)) {
+                this.latchedButtonsPressed.add(button);
+            }
+        }
+
+        latchTriggerAxis(state, GamepadInputs.LEFT_TRIGGER_AXIS);
+        latchTriggerAxis(state, GamepadInputs.RIGHT_TRIGGER_AXIS);
+    }
+
+    private void latchTriggerAxis(ControllerState state, Identifier triggerAxis) {
+        float val = state.getAxisState(triggerAxis);
+        if (val > 0f) {
+            this.latchedTriggerPeaks.merge(triggerAxis, val, Math::max);
+        }
+    }
+
     public void pushState(ControllerState state) {
         ControllerMapping mapping = getDeviceMapping();
         if (mapping != null) {
             state = mapping.mapState(state);
         }
 
+        ControllerState unmergedLiveState = state;
+        ControllerState effectiveTickState = mergeLatchedPresses(state);
+
         this.stateThen = this.stateNow;
-        this.stateNow = state;
+        this.stateNow = effectiveTickState;
+        this.liveStateNow = unmergedLiveState;
         this.updateDeadzoneView();
 
         for (InputBinding binding : this.inputBindings.values()) {
             binding.pushState(this.deadzoneStateNow);
         }
+    }
+
+    private ControllerState mergeLatchedPresses(ControllerState tickState) {
+        if (this.latchedButtonsPressed.isEmpty() && this.latchedTriggerPeaks.isEmpty()) {
+            return tickState;
+        }
+
+        ControllerStateImpl merged = null;
+        for (Identifier latchedBtn : this.latchedButtonsPressed) {
+            // Only inject a latched press if the button was NOT already down on the previous tick
+            // and has already been released before this tick snapshot. This guarantees quick
+            // between-tick taps are never dropped without adding any release latency to held buttons.
+            if (!this.stateNow.isButtonDown(latchedBtn) && !tickState.isButtonDown(latchedBtn)) {
+                if (merged == null) {
+                    merged = copyState(tickState);
+                }
+                merged.setButton(latchedBtn, true);
+            }
+        }
+        this.latchedButtonsPressed.clear();
+
+        if (!this.latchedTriggerPeaks.isEmpty()) {
+            float threshold = this.controller != null ? settings().buttonActivationThreshold : 0.5f;
+            for (Map.Entry<Identifier, Float> entry : this.latchedTriggerPeaks.entrySet()) {
+                Identifier axis = entry.getKey();
+                float peak = entry.getValue();
+                if (peak > threshold
+                        && this.stateNow.getAxisState(axis) <= threshold
+                        && tickState.getAxisState(axis) <= threshold) {
+                    if (merged == null) {
+                        merged = copyState(tickState);
+                    }
+                    merged.setAxis(axis, peak);
+                }
+            }
+            this.latchedTriggerPeaks.clear();
+        }
+
+        return merged != null ? merged : tickState;
+    }
+
+    private static ControllerStateImpl copyState(ControllerState source) {
+        ControllerStateImpl copy = new ControllerStateImpl();
+        for (Identifier axis : source.getAxes()) {
+            copy.setAxis(axis, source.getAxisState(axis));
+            float resting = source.getAxisResting(axis);
+            if (resting != 0f) {
+                copy.setRestingAxis(axis, resting);
+            }
+        }
+        for (Identifier button : source.getButtons()) {
+            copy.setButton(button, source.isButtonDown(button));
+        }
+        for (Identifier hat : source.getHats()) {
+            copy.setHat(hat, source.getHatState(hat));
+        }
+        return copy;
     }
 
     public @Nullable InputBinding getBinding(Identifier id) {
@@ -183,6 +292,9 @@ public class InputComponent extends ECSComponentImpl {
     private void updateDeadzoneView() {
         this.deadzoneStateNow = new DeadzoneControllerStateView(this.stateNow, this);
         this.deadzoneStateThen = new DeadzoneControllerStateView(this.stateThen, this);
+        this.liveDeadzoneStateNow = this.liveStateNow == this.stateNow
+                ? this.deadzoneStateNow
+                : new DeadzoneControllerStateView(this.liveStateNow, this);
     }
 
     Optional<Identifier> getDeadzoneForAxis(Identifier axis) {

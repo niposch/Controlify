@@ -80,7 +80,7 @@ public class InGameInputHandler {
     public void inputTick() {
         boolean isController = ControllerPlayerMovement.shouldBeControllerInput();
 
-        handlePlayerLookInput(isController);
+        handleDiscreteLookTick(isController);
         ControllerPlayerMovement.ensureCorrectInput(minecraft.player);
 
         if (isController) {
@@ -321,7 +321,12 @@ public class InGameInputHandler {
         }
     }
 
-    protected void handlePlayerLookInput(boolean isController) {
+    /**
+     * Handles 20 TPS discrete look actions (gyro toggle button edge and flick stick triggers)
+     * while continuous camera rotation (stick, gyro, trackpad) runs every render frame in
+     * {@link #processPlayerLook(float)}.
+     */
+    protected void handleDiscreteLookTick(boolean isController) {
         LocalPlayer player = this.minecraft.player;
 
         if (!isController || !canProcessLookInput()) {
@@ -330,29 +335,19 @@ public class InGameInputHandler {
             return;
         }
 
-        boolean aiming = isAiming(player);
-
-        Vector2d lookImpulse = new Vector2d();
-        controller.gyro().ifPresent(gyro -> handleGyroLook(gyro, lookImpulse, aiming));
-        handleTrackpadLook(lookImpulse, player);
-
-        if (controller.gyro().map(gyro -> gyro.settings().lookSensitivity > 0 && gyro.settings().flickStick).orElse(false)) {
-            handleFlickStick(player);
-        } else {
-            controller.input().ifPresent(input -> handleRegularLook(input, lookImpulse, aiming, player));
-        }
-
-        var modifier = new LookInputModifier(new Vector2f((float) lookImpulse.x, (float) lookImpulse.y), controller);
-        ControlifyEvents.LOOK_INPUT_MODIFIER.invoke(modifier);
-        lookImpulse.set(modifier.lookInput());
-
-        lookInputX = lookImpulse.x;
-        lookInputY = lookImpulse.y;
-
-        wasAiming = aiming;
+        controller.gyro().ifPresent(gyro -> {
+            GyroSettings settings = gyro.settings();
+            if (settings.buttonMode.equals(GyroButtonMode.TOGGLE)
+                    && ControlifyBindings.GYRO_BUTTON.on(controller).justPressed()) {
+                gyroToggledOn = !gyroToggledOn;
+            }
+            if (settings.lookSensitivity > 0 && settings.flickStick) {
+                handleFlickStick(player);
+            }
+        });
     }
 
-    protected void handleTrackpadLook(Vector2d impulse, LocalPlayer player) {
+    protected void handleTrackpadLook(Vector2d impulse, LocalPlayer player, float deltaTime) {
         TouchpadSettings tpSettings = controller.settings().touchpad;
         if (!tpSettings.lookEnabled) {
             return;
@@ -367,7 +362,7 @@ public class InGameInputHandler {
         }
         // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad looks
         Touchpads.Touchpad lookPad = pads.length >= 2 ? pads[1] : pads[0];
-        Vector2f delta = lookPad.primaryFingerDelta();
+        Vector2f delta = lookPad.framePrimaryDelta();
         if (delta.x == 0f && delta.y == 0f) {
             return;
         }
@@ -388,8 +383,10 @@ public class InGameInputHandler {
             pitchDeg *= -1.0;
         }
 
-        impulse.x += yawDeg;
-        impulse.y += pitchDeg;
+        // Convert direct per-frame degree displacement to degrees-per-tick so LOOK_INPUT_MODIFIER
+        // sees uniform units and multiplying back by deltaTime yields exact 1:1 displacement.
+        impulse.x += yawDeg / deltaTime;
+        impulse.y += pitchDeg / deltaTime;
 
         if (tpSettings.hapticFeedback) {
             trackpadLookHapticAccum += (float) Math.hypot(delta.x, delta.y);
@@ -405,12 +402,12 @@ public class InGameInputHandler {
     protected void handleRegularLook(InputComponent input, Vector2d impulse, boolean aiming, LocalPlayer player) {
         InputSettings settings = input.settings();
 
-        // normal look input
+        // Live per-frame stick look input
         Vector2d regularImpulse = new Vector2d(
-                ControlifyBindings.LOOK_RIGHT.on(controller).analogueNow()
-                        - ControlifyBindings.LOOK_LEFT.on(controller).analogueNow(),
-                ControlifyBindings.LOOK_DOWN.on(controller).analogueNow()
-                        - ControlifyBindings.LOOK_UP.on(controller).analogueNow()
+                ControlifyBindings.LOOK_RIGHT.on(controller).liveAnalogueNow()
+                        - ControlifyBindings.LOOK_LEFT.on(controller).liveAnalogueNow(),
+                ControlifyBindings.LOOK_DOWN.on(controller).liveAnalogueNow()
+                        - ControlifyBindings.LOOK_UP.on(controller).liveAnalogueNow()
         );
         if (settings.sensitivity.vLookInvert) {
             regularImpulse.y *= -1;
@@ -450,12 +447,13 @@ public class InGameInputHandler {
         impulse.add(regularImpulse);
     }
 
-    protected void handleGyroLook(GyroComponent gyro, Vector2d impulse, boolean aiming) {
+    protected void handleGyroLook(GyroComponent gyro, Vector2d impulse, boolean aiming, float deltaTime) {
         GyroSettings settings = gyro.settings();
         var gyroButton = ControlifyBindings.GYRO_BUTTON.on(controller);
+        float buttonThreshold = controller.input().map(i -> i.settings().buttonActivationThreshold).orElse(0.5f);
 
         boolean aimingActive = settings.activeWhileAiming && aiming;
-        boolean held = gyroButton.digitalNow() || isAnyGyroTouchActivatorTouched(settings);
+        boolean held = gyroButton.liveAnalogueNow() > buttonThreshold || isAnyGyroTouchActivatorTouched(settings);
 
         if (settings.buttonMode.equals(GyroButtonMode.ON) && (!held && !aimingActive)) {
             gyroInput.set(0);
@@ -465,13 +463,9 @@ public class InGameInputHandler {
             gyroInput.set(0);
         } else {
             if (settings.relativeMode)
-                gyroInput.add(new GyroState(gyro.getState()).mul(0.1f));
+                gyroInput.add(new GyroState(gyro.getState()).mul(0.1f * deltaTime));
             else
                 gyroInput.set(gyro.getState());
-        }
-
-        if (settings.buttonMode.equals(GyroButtonMode.TOGGLE) && gyroButton.justPressed()) {
-            gyroToggledOn = !gyroToggledOn;
         }
 
         // convert radians per second into degrees per tick
@@ -531,11 +525,45 @@ public class InGameInputHandler {
     }
 
     public void processPlayerLook(float deltaTime) {
-        if (minecraft.player != null) {
+        LocalPlayer player = minecraft.player;
+        if (player == null || deltaTime <= 0f) {
+            return;
+        }
+
+        boolean isController = ControllerPlayerMovement.shouldBeControllerInput();
+        if (!isController || !canProcessLookInput()) {
+            lookInputX = 0;
+            lookInputY = 0;
+            gyroInput.set(0);
+            return;
+        }
+
+        boolean aiming = isAiming(player);
+
+        Vector2d lookImpulse = new Vector2d();
+        controller.gyro().ifPresent(gyro -> handleGyroLook(gyro, lookImpulse, aiming, deltaTime));
+        handleTrackpadLook(lookImpulse, player, deltaTime);
+
+        boolean flickStickEnabled = controller.gyro()
+                .map(gyro -> gyro.settings().lookSensitivity > 0 && gyro.settings().flickStick)
+                .orElse(false);
+        if (!flickStickEnabled) {
+            controller.input().ifPresent(input -> handleRegularLook(input, lookImpulse, aiming, player));
+        }
+
+        var modifier = new LookInputModifier(new Vector2f((float) lookImpulse.x, (float) lookImpulse.y), controller);
+        ControlifyEvents.LOOK_INPUT_MODIFIER.invoke(modifier);
+        lookImpulse.set(modifier.lookInput());
+
+        lookInputX = lookImpulse.x;
+        lookInputY = lookImpulse.y;
+        wasAiming = aiming;
+
+        if (lookInputX != 0.0 || lookInputY != 0.0) {
             double velX = lookInputX / 0.15 * deltaTime;
             double velY = lookInputY / 0.15 * deltaTime;
             //noinspection SuspiciousNameCombination
-            minecraft.player.turn(velX, velY);
+            player.turn(velX, velY);
             minecraft.getTutorial().onMouse(velX, velY);
         }
     }

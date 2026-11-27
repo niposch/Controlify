@@ -7,6 +7,7 @@ import dev.isxander.controlify.controller.impl.ControllerStateImpl;
 import dev.isxander.controlify.controller.info.DriverNameComponent;
 import dev.isxander.controlify.controller.info.GUIDComponent;
 import dev.isxander.controlify.controller.info.UIDComponent;
+import dev.isxander.controlify.controller.input.ControllerState;
 import dev.isxander.controlify.controller.input.GamepadInputs;
 import dev.isxander.controlify.controller.input.InputComponent;
 import dev.isxander.controlify.controller.rumble.RumbleComponent;
@@ -79,6 +80,20 @@ public class XInputBridgeDriver implements Driver {
 
     @Override
     public void update(ControllerEntity controller, boolean outOfFocus) {
+        this.inputComponent.pushState(readInputState());
+
+        if (this.rumbleComponent != null) {
+            Optional<RumbleState> rumbleOpt = this.rumbleComponent.consumeRumble();
+            rumbleOpt.ifPresent(r -> XInputBridgeClient.setRumble(slot, r.strong(), r.weak()));
+        }
+    }
+
+    @Override
+    public void pollFrame(ControllerEntity controller, boolean outOfFocus) {
+        this.inputComponent.pushFrameState(outOfFocus ? ControllerState.EMPTY : readInputState());
+    }
+
+    private ControllerStateImpl readInputState() {
         XInputBridgeClient.SlotState snap = XInputBridgeClient.getSlotState(slot);
 
         ControllerStateImpl state = new ControllerStateImpl();
@@ -124,12 +139,7 @@ public class XInputBridgeDriver implements Driver {
             state.setButton(GamepadInputs.RIGHT_STICK_BUTTON, (b & XINPUT_GAMEPAD_RIGHT_THUMB) != 0);
         }
 
-        this.inputComponent.pushState(state);
-
-        if (this.rumbleComponent != null) {
-            Optional<RumbleState> rumbleOpt = this.rumbleComponent.consumeRumble();
-            rumbleOpt.ifPresent(r -> XInputBridgeClient.setRumble(slot, r.strong(), r.weak()));
-        }
+        return state;
     }
 
     @Override

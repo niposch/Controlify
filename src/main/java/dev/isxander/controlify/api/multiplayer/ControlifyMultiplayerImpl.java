@@ -178,6 +178,11 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     }
 
     @Override
+    public void pollFrame() {
+        controlify.pollFrame();
+    }
+
+    @Override
     public void processSessionLook(@NotNull ControlifyPlayerSession session, float deltaTicks) {
         try (SessionScope ignored = pushSession(session)) {
             session.inGameInputHandler().ifPresent(handler -> handler.processPlayerLook(deltaTicks));
@@ -292,6 +297,21 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     ) {
         ControllerEntity entity = virtualControllers.get(uid);
         if (entity == null) return;
+        entity.input().ifPresent(input -> input.pushState(buildVirtualState(pressedButtonNames, axisValues)));
+    }
+
+    @Override
+    public void pushVirtualControllerFrameState(
+            @NotNull String uid,
+            @NotNull Set<String> pressedButtonNames,
+            @NotNull Map<String, Float> axisValues
+    ) {
+        ControllerEntity entity = virtualControllers.get(uid);
+        if (entity == null) return;
+        entity.input().ifPresent(input -> input.pushFrameState(buildVirtualState(pressedButtonNames, axisValues)));
+    }
+
+    private static ControllerStateImpl buildVirtualState(Set<String> pressedButtonNames, Map<String, Float> axisValues) {
         ControllerStateImpl state = new ControllerStateImpl();
         for (String button : pressedButtonNames) {
             state.setButton(CUtil.rl("button/" + button), true);
@@ -299,7 +319,7 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
         for (Map.Entry<String, Float> entry : axisValues.entrySet()) {
             state.setAxis(CUtil.rl("axis/" + entry.getKey()), entry.getValue());
         }
-        entity.input().ifPresent(input -> input.pushState(state));
+        return state;
     }
 
     @Override
