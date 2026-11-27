@@ -1,0 +1,82 @@
+{
+  "defaults": {
+    "controlify:jump": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/south" },
+        { "button": "controlify:button/touchpad_2" },
+        { "button": "controlify:button/right_paddle_1" }
+      ]
+    },
+    "controlify:sneak": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/right_stick" },
+        { "button": "controlify:button/left_paddle_1" }
+      ]
+    },
+    "controlify:sprint": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/left_stick" },
+        { "button": "controlify:button/left_paddle_2" }
+      ]
+    },
+    "controlify:swap_hands": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/west" },
+        { "button": "controlify:button/right_paddle_2" }
+      ]
+    },
+    "controlify:pick_block": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/dpad_left" },
+        { "button": "controlify:button/touchpad_1" }
+      ]
+    },
+    "controlify:vmouse_shift": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/left_stick" },
+        { "button": "controlify:button/left_paddle_1" }
+      ]
+    },
+    "controlify:vmouse_shift_click": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/north" },
+        { "button": "controlify:button/right_paddle_1" }
+      ]
+    },
+    "controlify:inv_quick_move": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/north" },
+        { "button": "controlify:button/right_paddle_1" }
+      ]
+    },
+    "controlify:drop_inventory": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/north" },
+        { "button": "controlify:button/left_paddle_2" }
+      ]
+    },
+    "controlify:vmouse_rclick": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/west" },
+        { "button": "controlify:button/right_paddle_2" }
+      ]
+    },
+    "controlify:inv_take_half": {
+      "type": "multi",
+      "inputs": [
+        { "button": "controlify:button/west" },
+        { "button": "controlify:button/right_paddle_2" }
+      ]
+    }
+  }
+}

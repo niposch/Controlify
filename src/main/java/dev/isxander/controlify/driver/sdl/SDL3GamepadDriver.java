@@ -62,6 +62,8 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
     private final FloatByReference fingerXRef = new FloatByReference();
     private final FloatByReference fingerYRef = new FloatByReference();
     private final FloatByReference fingerPressureRef = new FloatByReference();
+    /** Sticky latch for dual-touchpad click routing: bit 0 = left pad (TOUCHPAD_1), bit 1 = right pad (TOUCHPAD_2). */
+    private int latchedTouchpadClickMask = 0;
 
     public SDL3GamepadDriver(SDL_Gamepad ptrController, SDL_JoystickID jid, ControllerType type, ControlifyLogger logger) {
         super(ptrController, jid, type, logger);
@@ -153,9 +155,10 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
     public void update(ControllerEntity controller, boolean outOfFocus) {
         super.update(controller, outOfFocus);
 
-        this.updateInput();
-        this.updateGyro();
+        // Update touchpad fingers first so dual-pad click routing knows which pad is touched/pressed
         this.updateTouchpad();
+        this.updateInput(false);
+        this.updateGyro();
         this.updateCapSense(false);
     }
 
@@ -165,6 +168,7 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
             return;
         }
         if (outOfFocus) {
+            this.latchedTouchpadClickMask = 0;
             this.inputComponent.pushFrameState(ControllerState.EMPTY);
             if (this.gyroComponent != null) {
                 this.gyroComponent.setFrameState(GyroStateC.ZERO);
@@ -177,9 +181,10 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
             return;
         }
 
-        this.inputComponent.pushFrameState(readInputState());
-        this.updateGyroFrame();
+        // Update live touchpad fingers first so dual-pad click routing has fresh touch/pressure data
         this.updateTouchpadFrame();
+        this.inputComponent.pushFrameState(readInputState(true));
+        this.updateGyroFrame();
         this.updateCapSense(true);
     }
 
@@ -194,11 +199,11 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         }
     }
 
-    private void updateInput() {
-        this.inputComponent.pushState(readInputState());
+    private void updateInput(boolean useLiveTouchpad) {
+        this.inputComponent.pushState(readInputState(useLiveTouchpad));
     }
 
-    private ControllerStateImpl readInputState() {
+    private ControllerStateImpl readInputState(boolean useLiveTouchpad) {
         ControllerStateImpl state = new ControllerStateImpl();
         // Axis values are in the range [-32768, 32767] (short)
         // https://wiki.libsdl.org/SDL3/SDL_GameControllerGetAxis
@@ -253,7 +258,38 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         state.setButton(GamepadInputs.LEFT_PADDLE_2_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_LEFT_PADDLE2));
         state.setButton(GamepadInputs.RIGHT_PADDLE_1_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1));
         state.setButton(GamepadInputs.RIGHT_PADDLE_2_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2));
-        state.setButton(GamepadInputs.TOUCHPAD_1_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_TOUCHPAD));
+
+        boolean rawTouchpadClick = SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+        if (this.numTouchpads >= 2 && this.touchpadComponent != null) {
+            // Dual-trackpad controllers (Steam Controller 2nd Gen, Steam Deck): route the unified SDL
+            // touchpad click to TOUCHPAD_1 (left pad) or TOUCHPAD_2 (right pad) by active touch/pressure,
+            // latching the chosen side until release so lifting the opposite thumb never flips sides.
+            if (!rawTouchpadClick) {
+                this.latchedTouchpadClickMask = 0;
+            } else if (this.latchedTouchpadClickMask == 0) {
+                Touchpads.Touchpad[] pads = this.touchpadComponent.touchpads();
+                List<Touchpads.Finger> leftFingers = useLiveTouchpad ? pads[0].liveFingersNow() : pads[0].fingersNow();
+                List<Touchpads.Finger> rightFingers = useLiveTouchpad ? pads[1].liveFingersNow() : pads[1].fingersNow();
+                boolean leftTouch = !leftFingers.isEmpty();
+                boolean rightTouch = !rightFingers.isEmpty();
+                if (leftTouch && !rightTouch) {
+                    this.latchedTouchpadClickMask = 1;
+                } else if (rightTouch && !leftTouch) {
+                    this.latchedTouchpadClickMask = 2;
+                } else if (leftTouch) {
+                    float leftPressure = leftFingers.get(0).pressure();
+                    float rightPressure = rightFingers.get(0).pressure();
+                    this.latchedTouchpadClickMask = leftPressure > rightPressure ? 1 : 2;
+                } else {
+                    this.latchedTouchpadClickMask = 2;
+                }
+            }
+            state.setButton(GamepadInputs.TOUCHPAD_1_BUTTON, (this.latchedTouchpadClickMask & 1) != 0);
+            state.setButton(GamepadInputs.TOUCHPAD_2_BUTTON, (this.latchedTouchpadClickMask & 2) != 0);
+        } else {
+            state.setButton(GamepadInputs.TOUCHPAD_1_BUTTON, rawTouchpadClick);
+            state.setButton(GamepadInputs.TOUCHPAD_2_BUTTON, false);
+        }
 
         return state;
     }

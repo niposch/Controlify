@@ -52,14 +52,15 @@ public class VirtualMouseHandler {
     private float scrollTrackpadHapticAccum = 0f;
 
     // --- trackpad cursor ergonomics ---
-    private static final long HISTORY_NANOS = 400_000_000L;
-    /** Button edges are latched at 20 TPS, so look a little further back than the physical squish. */
-    private static final long SQUISH_WINDOW_NANOS = 120_000_000L;
-    private static final long REST_WINDOW_NANOS = 140_000_000L;
-    private static final double REST_MAX_PX = 2.5;
+    private static final long HISTORY_NANOS = 300_000_000L;
+    private static final long SQUISH_WINDOW_NANOS = 90_000_000L;
+    private static final long REST_WINDOW_NANOS = 70_000_000L;
+    private static final double REST_MAX_PX = 3.0;
     private static final double SQUISH_MAX_PX = 14.0;
-    private static final long PRESS_LOCK_NANOS = 120_000_000L;
-    private static final long RELEASE_LOCK_NANOS = 90_000_000L;
+    private static final long PRESS_LOCK_NANOS = 85_000_000L;
+    private static final long RELEASE_LOCK_NANOS = 60_000_000L;
+    private static final float PRESSURE_RISE_DAMP_DELTA = 0.07f;
+    private static final float PRESSURE_HIGH_DAMP_LEVEL = 0.40f;
     private final ArrayDeque<double[]> positionHistory = new ArrayDeque<>(); // {nanos, x, y}
     private long stabilizeUntilNanos;
     private double stabAccumX, stabAccumY;
@@ -67,6 +68,7 @@ public class VirtualMouseHandler {
     private boolean draggedDuringPress;
     private final Vector2d cursorPending = new Vector2d();
     private double smoothedPadSpeed;
+    private float prevCursorPadPressure;
     private boolean cursorPadWasTouching;
 
     // visual-only slot hover (cursor position itself is never changed)
@@ -167,8 +169,13 @@ public class VirtualMouseHandler {
         }
         InputComponent input = controller.input().orElseThrow();
         Optional<TouchpadComponent> touchpadOpt = controller.touchpad();
-        boolean touchpadPressed = input.stateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
-        boolean prevTouchpadPressed = input.stateThen().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
+        boolean pad1Now = input.stateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
+        boolean pad1Prev = input.stateThen().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON);
+        boolean pad2Now = input.stateNow().isButtonDown(GamepadInputs.TOUCHPAD_2_BUTTON);
+        boolean pad2Prev = input.stateThen().isButtonDown(GamepadInputs.TOUCHPAD_2_BUTTON);
+
+        boolean touchpadPressed = pad1Now || pad2Now;
+        boolean prevTouchpadPressed = pad1Prev || pad2Prev;
 
         if (touchpadPressed && !prevTouchpadPressed) {
             int button = InputConstants.MOUSE_BUTTON_LEFT;
@@ -176,8 +183,8 @@ public class VirtualMouseHandler {
             if (touchpadOpt.isPresent()) {
                 Touchpads.Touchpad[] pads = touchpadOpt.get().touchpads();
                 if (pads.length >= 2) {
-                    // Left trackpad click -> right mouse button; right trackpad click -> left mouse button
-                    if (!pads[0].fingersNow().isEmpty() && pads[1].fingersNow().isEmpty()) {
+                    // Dual-trackpad controllers: TOUCHPAD_1 (left pad) -> right click; TOUCHPAD_2 (right pad) -> left click
+                    if (pad1Now && !pad2Now) {
                         button = InputConstants.MOUSE_BUTTON_RIGHT;
                         hapticSide = SteamHapticReports.Output.TRACKPAD_LEFT;
                     }
@@ -382,16 +389,22 @@ public class VirtualMouseHandler {
 
         Vector2f touchpadCursorDelta = new Vector2f();
         boolean padTouching = false;
+        float padPressure = 0f;
         if (tpSettings.virtualMouseEnabled && touchpad.isPresent()) {
             Touchpads.Touchpad[] pads = touchpad.get().touchpads();
             if (pads.length >= 2) {
                 // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad moves cursor
                 touchpadCursorDelta = pads[1].framePrimaryDelta();
-                padTouching = !pads[1].liveFingersNow().isEmpty();
+                var liveFingers = pads[1].liveFingersNow();
+                padTouching = !liveFingers.isEmpty();
+                if (padTouching) {
+                    padPressure = liveFingers.get(0).pressure();
+                }
             } else if (pads.length == 1 && pads[0].liveFingersNow().size() == 1) {
                 // Single-trackpad controllers (DualSense, DS4): single-finger swipe moves cursor
                 touchpadCursorDelta = pads[0].framePrimaryDelta();
                 padTouching = true;
+                padPressure = pads[0].liveFingersNow().get(0).pressure();
             }
         }
 
@@ -404,7 +417,10 @@ public class VirtualMouseHandler {
                 cursorPending.set(0);
             }
             smoothedPadSpeed = 0;
+            prevCursorPadPressure = 0f;
         }
+        float pressureDelta = padTouching ? (padPressure - prevCursorPadPressure) : 0f;
+        prevCursorPadPressure = padPressure;
         cursorPadWasTouching = padTouching;
 
         InputBinding moveRight = ControlifyBindings.VMOUSE_MOVE_RIGHT.on(controller);
@@ -468,13 +484,23 @@ public class VirtualMouseHandler {
             float gain = (float) tpSettings.cursorResponse.gain(smoothedPadSpeed);
 
             float padScale = Math.max(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight())
-                    * 0.7f * sensitivity * tpSettings.virtualMouseSensitivity * gain;
-            // light frame smoothing (preserves total displacement) to remove report/frame-rate stutter
+                    * 0.58f * sensitivity * tpSettings.virtualMouseSensitivity * gain;
+            // light frame smoothing (5ms, preserves total displacement) to remove report/frame-rate stutter
             cursorPending.add(dx * padScale, dy * padScale);
-            double alpha = 1.0 - Math.exp(-seconds / 0.010);
+            double alpha = 1.0 - Math.exp(-seconds / 0.005);
             double padMoveX = cursorPending.x * alpha;
             double padMoveY = cursorPending.y * alpha;
             cursorPending.sub(padMoveX, padMoveY);
+
+            // Pre-click pressure-rise dampening: when pressing down on a force-sensing pad (Steam Controller 2nd Gen),
+            // dampen small thumb-squish nudges BEFORE the click actuates, even on rapid clicks without prior rest.
+            if (tpSettings.clickStabilization
+                    && !draggedDuringPress
+                    && smoothedPadSpeed < 0.35
+                    && (pressureDelta > PRESSURE_RISE_DAMP_DELTA || (!padButtonHeld && padPressure > PRESSURE_HIGH_DAMP_LEVEL))) {
+                padMoveX *= 0.15;
+                padMoveY *= 0.15;
+            }
 
             // anti click-nudge: hold the cursor still around click press/release, unless a real drag starts
             if (tpSettings.clickStabilization && now < stabilizeUntilNanos) {

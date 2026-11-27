@@ -35,7 +35,7 @@ public record TouchpadConfig(
             CursorResponse.PRECISION,
             true,
             true,
-            CursorResponse.PRECISION
+            CursorResponse.LINEAR
     );
 
     public static final Codec<TouchpadConfig> CODEC = RecordCodecBuilder.create(instance -> instance.group(

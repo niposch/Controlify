@@ -12,17 +12,18 @@ public enum CursorResponse implements NameableEnum, StringRepresentable {
     public static final Codec<CursorResponse> CODEC = StringRepresentable.fromEnum(CursorResponse::values);
 
     /** Time constant for smoothing thumb speed before it feeds {@link #gain(double)}. */
-    public static final double SPEED_SMOOTHING_SECONDS = 0.06;
+    public static final double SPEED_SMOOTHING_SECONDS = 0.045;
 
     /**
-     * Gain for a (smoothed) thumb speed in pad widths per second. Precision is a gentle curve: slow, deliberate
-     * motion a little finer, fast swipes a little quicker. Shared by the menu cursor and the camera.
+     * Gain for a (smoothed) thumb speed in pad widths per second.
+     * Precision scales slow, deliberate thumb motion down to 0.38x for effortless accuracy on small
+     * inventory slots, while ramping smoothly up to 1.35x on fast swipes to cross the screen easily.
      */
     public double gain(double padWidthsPerSecond) {
         if (this == LINEAR) return 1.0;
-        double t = Math.min(Math.max((padWidthsPerSecond - 0.15) / 1.35, 0.0), 1.0);
+        double t = Math.min(Math.max((padWidthsPerSecond - 0.10) / 1.50, 0.0), 1.0);
         t = t * t * (3 - 2 * t);
-        return 0.75 + (1.2 - 0.75) * t;
+        return 0.38 + (1.35 - 0.38) * t;
     }
 
     @Override

@@ -7,6 +7,7 @@
     ]
   },
   "touchpad": {
-    "thumb_angle": 12.0
+    "thumb_angle": 12.0,
+    "look_response": "linear"
   }
 }

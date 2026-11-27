@@ -71,9 +71,8 @@ public class InGameInputHandler {
     private boolean lookPadClickHeld;
     private long lookPadLockUntil;
     private final Vector2d lookPadLockAccum = new Vector2d();
-    // throw: exponential glide that starts at the release speed; distance scales with flick speed
-    private final Vector2d throwDirection = new Vector2d(); // unit-ish direction (vertical already reduced)
-    private double throwSpeed;                                // current glide speed, deg/s
+    // trackball: authentic exponential glide starting at exact release velocity with higher vertical friction
+    private double throwVelYaw, throwVelPitch; // current glide velocity, deg/s
     private TrackballMode throwActiveMode = TrackballMode.OFF;
     private float throwHapticAccum;
     private final AimAssist aimAssist = new AimAssist();
@@ -380,30 +379,29 @@ public class InGameInputHandler {
     }
 
     private void stopThrow() {
-        throwDirection.set(0);
-        throwSpeed = 0;
+        throwVelYaw = 0.0;
+        throwVelPitch = 0.0;
         throwHapticAccum = 0f;
     }
 
     /** Release speed (deg/s) below which lifting the thumb never throws: slow adjustments stop dead. */
-    private static final double THROW_MIN_SPEED = 220.0;
+    private static final double THROW_MIN_SPEED = 95.0;
     /** Only motion in this window before lift counts towards the throw. */
-    private static final long THROW_WINDOW_NANOS = 50_000_000L;
+    private static final long THROW_WINDOW_NANOS = 45_000_000L;
     /** If the thumb stopped this long before lifting, it was a placement, not a throw. */
     private static final long THROW_STALE_NANOS = 35_000_000L;
-    /** Frame smoothing time constant: evens out touch-report vs render-frame aliasing, ~imperceptible latency. */
-    private static final double LOOK_SMOOTH_SECONDS = 0.010;
-    /** Press stabilization: how far back the thumb squish starts before the click registers. */
-    private static final long SQUISH_WINDOW_NANOS = 100_000_000L;
-    /** ...and how long the camera must have been still before that for the motion to count as squish. */
-    private static final long REST_WINDOW_NANOS = 150_000_000L;
+    /** Light frame smoothing time constant (4ms) to remove report/frame aliasing without floatiness. */
+    private static final double LOOK_SMOOTH_SECONDS = 0.004;
+    /** Press stabilization: short, non-sticky suppression so combat jump-presses never freeze camera tracking. */
+    private static final long SQUISH_WINDOW_NANOS = 70_000_000L;
+    private static final long REST_WINDOW_NANOS = 80_000_000L;
     private static final double REST_MAX_DEG = 0.6;
-    private static final double SQUISH_MAX_DEG = 8.0;
-    private static final long PRESS_LOCK_NANOS = 140_000_000L;
-    private static final long RELEASE_LOCK_NANOS = 110_000_000L;
-    /** Movement during a lock beyond this is a deliberate drag/aim and is let through. */
-    private static final double LOCK_BREAKOUT_DEG = 2.5;
-    private static final long APPLIED_HISTORY_NANOS = 400_000_000L;
+    private static final double SQUISH_MAX_DEG = 5.0;
+    private static final long PRESS_LOCK_NANOS = 40_000_000L;
+    private static final long RELEASE_LOCK_NANOS = 30_000_000L;
+    /** Movement during a lock beyond this is a deliberate aim correction and is let through immediately. */
+    private static final double LOCK_BREAKOUT_DEG = 1.2;
+    private static final long APPLIED_HISTORY_NANOS = 300_000_000L;
 
     protected void handleTrackpadLook(Vector2d impulse, LocalPlayer player, float deltaTime) {
         TouchpadSettings tpSettings = controller.settings().touchpad;
@@ -435,10 +433,10 @@ public class InGameInputHandler {
             };
         }
 
-        // per-frame (not tick-latched) pad click, so stabilization reacts the moment the click registers
+        // per-frame (not tick-latched) pad click on the look pad (right pad on dual-pad controllers)
+        var lookPadClickButton = pads.length >= 2 ? GamepadInputs.TOUCHPAD_2_BUTTON : GamepadInputs.TOUCHPAD_1_BUTTON;
         boolean clickNow = controller.input()
-                .map(i -> i.rawLiveStateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON)
-                        || i.rawLiveStateNow().isButtonDown(GamepadInputs.TOUCHPAD_2_BUTTON))
+                .map(i -> i.rawLiveStateNow().isButtonDown(lookPadClickButton))
                 .orElse(false) && touching;
         boolean stabilize = tpSettings.clickStabilization;
 
@@ -473,22 +471,31 @@ public class InGameInputHandler {
                 lookPadSamples.removeFirst();
             }
 
+            if (clickNow && !lookPadClickHeld && tpSettings.hapticFeedback && pads.length >= 2) {
+                // Crisp mechanical click confirmation when pressing the right pad in-world (e.g., Jump)
+                controller.steamHaptics().ifPresent(h -> h.playClick(
+                        SteamHapticReports.Output.TRACKPAD_RIGHT, 0.55f, dev.isxander.controlify.rumble.RumbleSource.INTERACTION
+                ));
+            }
+
             if (stabilize) {
-                // click edges: undo the squish that happened just before the click (only if the view was
-                //    resting), then hold still briefly unless the thumb clearly keeps moving
+                // Only apply brief squish stabilization when resting (not while actively tracking in combat)
                 if (clickNow && !lookPadClickHeld) {
-                    Vector2d squish = rewindableSquish(now);
-                    if (squish != null) {
-                        yawDeg -= squish.x;
-                        pitchDeg -= squish.y;
-                        // the undo is itself "applied" motion: keep history consistent
-                        lookPadApplied.addLast(new double[]{now, -squish.x, -squish.y});
+                    if (lookPadSpeed < 0.25) {
+                        Vector2d squish = rewindableSquish(now);
+                        if (squish != null) {
+                            yawDeg -= squish.x;
+                            pitchDeg -= squish.y;
+                            lookPadApplied.addLast(new double[]{now, -squish.x, -squish.y});
+                        }
+                        lookPadLockUntil = now + PRESS_LOCK_NANOS;
+                        lookPadLockAccum.set(0);
                     }
-                    lookPadLockUntil = now + PRESS_LOCK_NANOS;
-                    lookPadLockAccum.set(0);
                 } else if (!clickNow && lookPadClickHeld) {
-                    lookPadLockUntil = now + RELEASE_LOCK_NANOS;
-                    lookPadLockAccum.set(0);
+                    if (lookPadSpeed < 0.25) {
+                        lookPadLockUntil = now + RELEASE_LOCK_NANOS;
+                        lookPadLockAccum.set(0);
+                    }
                 }
                 if (now < lookPadLockUntil) {
                     lookPadLockAccum.add(rawYaw, rawPitch);
@@ -541,34 +548,29 @@ public class InGameInputHandler {
                     double vPitch = sumPitch / span;
                     double v0 = Math.hypot(vYaw, vPitch);
                     if (v0 >= THROW_MIN_SPEED) {
-                        // distance grows with flick speed but is capped, so a throw only carries the turn a bit further.
-                        // Duration is chosen so the glide starts at the release speed (no braking jolt) and then
-                        // decelerates evenly to a stop.
-                        // Glide starts at exactly the release speed. Vertical carries less so flicks stay level.
-                        double dirYaw = vYaw / v0, dirPitch = vPitch / v0 * 0.5;
-                        throwDirection.set(dirYaw, dirPitch);
-                        throwSpeed = v0;
+                        // Authentic physical trackball: start at exact release velocity (no sudden vertical
+                        // velocity jump on lift) and let higher vertical friction naturally keep turns level.
+                        throwVelYaw = vYaw;
+                        throwVelPitch = vPitch;
                         throwActiveMode = throwMode;
                     }
                 }
                 lookPadSamples.clear();
             }
 
-            if (throwSpeed > 0) {
-                // Friction dv/dt = -(a*v + b*v^2): every throw shares the same gentle exponential tail (a), and
-                // fast flicks bleed off their extra speed early (b), so distance keeps growing with flick speed but
-                // ever more slowly - no hard cap, no sudden stop. Integrated exactly, so it's frame-rate independent.
-                double fa = 1.0 / throwTail(throwActiveMode);
-                double fb = throwHighSpeedDrag(throwActiveMode);
-                double v = throwSpeed;
-                double decay = 1.0 - Math.exp(-fa * dtSec);
-                double dist = Math.log1p(fb * v / fa * decay) / fb;
-                double vNext = fa * v * (1.0 - decay) / (fa + fb * v * decay);
-                yawDeg += throwDirection.x * dist;
-                pitchDeg += throwDirection.y * dist;
-                throwSpeed = vNext;
+            if (throwVelYaw != 0.0 || throwVelPitch != 0.0) {
+                // Pure exponential viscous friction (dv/dt = -v / tau) with 2x stronger vertical friction,
+                // integrated analytically for frame-rate independence and smooth physical trackball coasting.
+                double tauYaw = throwTail(throwActiveMode);
+                double tauPitch = tauYaw * 0.5;
+                double decayYaw = 1.0 - Math.exp(-dtSec / tauYaw);
+                double decayPitch = 1.0 - Math.exp(-dtSec / tauPitch);
+                yawDeg += throwVelYaw * tauYaw * decayYaw;
+                pitchDeg += throwVelPitch * tauPitch * decayPitch;
+                throwVelYaw *= (1.0 - decayYaw);
+                throwVelPitch *= (1.0 - decayPitch);
                 throwing = true;
-                if (throwSpeed < 3.0) { // imperceptibly slow: just stop, no remainder jump
+                if (Math.hypot(throwVelYaw, throwVelPitch) < 3.0) {
                     stopThrow();
                 }
             }
@@ -634,27 +636,13 @@ public class InGameInputHandler {
         return new Vector2d(squishYaw, squishPitch);
     }
 
-    /** Time constant (s) of the glide's slow tail: how long a gentle throw keeps coasting. */
+    /** Exponential friction time constant (s) for yaw trackball coasting (pitch uses half for stability). */
     private static double throwTail(TrackballMode mode) {
         return switch (mode) {
-            case LOW -> 0.17;
-            case MEDIUM -> 0.12;
-            case HIGH -> 0.08;
+            case LOW -> 0.42;
+            case MEDIUM -> 0.28;
+            case HIGH -> 0.16;
             case OFF -> 0.01;
-        };
-    }
-
-    /**
-     * Extra drag at high speed (per degree). Throw distance is ln(1 + b*v0*tail)/b: roughly v0*tail for normal
-     * flicks, growing only logarithmically for very hard ones (Medium: ~27 deg at 250 deg/s, ~81 deg at 1000,
-     * ~128 deg at 2000).
-     */
-    private static double throwHighSpeedDrag(TrackballMode mode) {
-        return switch (mode) {
-            case LOW -> 0.006;
-            case MEDIUM -> 0.009;
-            case HIGH -> 0.014;
-            case OFF -> 1.0;
         };
     }
 
