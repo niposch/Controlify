@@ -460,8 +460,8 @@ public class InGameInputHandler {
             lookPadSpeed += (inst - lookPadSpeed) * (1.0 - Math.exp(-dtSec / CursorResponse.SPEED_SMOOTHING_SECONDS));
             double gain = tpSettings.lookResponse.gain(lookPadSpeed);
 
-            double rawYaw = dx * 160.0 * tpSettings.lookSensitivity * aimMultiplier * gain;
-            double rawPitch = dy * 160.0 * tpSettings.lookVerticalScale * tpSettings.lookSensitivity * aimMultiplier * gain;
+            double rawYaw = dx * 130.0 * tpSettings.lookSensitivity * aimMultiplier * gain;
+            double rawPitch = dy * 130.0 * tpSettings.lookVerticalScale * tpSettings.lookSensitivity * aimMultiplier * gain;
 
             if (rawYaw != 0.0 || rawPitch != 0.0) {
                 lookPadLastMoveNanos = now;
@@ -600,7 +600,7 @@ public class InGameInputHandler {
                     ));
                 }
             } else {
-                trackpadLookHapticAccum += (float) Math.hypot(yawDeg, pitchDeg) / 160f / Math.max(tpSettings.lookSensitivity, 0.01f);
+                trackpadLookHapticAccum += (float) Math.hypot(yawDeg, pitchDeg) / 130f / Math.max(tpSettings.lookSensitivity, 0.01f);
                 if (trackpadLookHapticAccum >= 0.08f) {
                     trackpadLookHapticAccum %= 0.08f;
                     controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(

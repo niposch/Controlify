@@ -484,7 +484,7 @@ public class VirtualMouseHandler {
             float gain = (float) tpSettings.cursorResponse.gain(smoothedPadSpeed);
 
             float padScale = Math.max(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight())
-                    * 0.58f * sensitivity * tpSettings.virtualMouseSensitivity * gain;
+                    * 0.48f * sensitivity * tpSettings.virtualMouseSensitivity * gain;
             // light frame smoothing (5ms, preserves total displacement) to remove report/frame-rate stutter
             cursorPending.add(dx * padScale, dy * padScale);
             double alpha = 1.0 - Math.exp(-seconds / 0.005);
