@@ -106,6 +106,10 @@ public class Controlify implements ControlifyApi {
 
     private int consecutiveInputSwitches = 0;
     private double lastInputSwitchTime = 0;
+    /** Grace deadline (nanos) during/after holding a Steam Chord button (Guide / Quick Access '...')
+     *  so Steam's forced system mouse never fights Controlify's controller mode switcher. */
+    private long steamChordSuppressUntilNanos = 0;
+    private static final long STEAM_CHORD_GRACE_NANOS = 250_000_000L;
 
     private int showMouseTicks = 0;
 
@@ -541,6 +545,19 @@ public class Controlify implements ControlifyApi {
             rumbleManager.ifPresent(RumbleManager::tick);
         }
 
+        boolean chordHeld = isSteamChordHeld(controller);
+        if (chordHeld) {
+            steamChordSuppressUntilNanos = System.nanoTime() + STEAM_CHORD_GRACE_NANOS;
+            if (minecraft.screen != null && !minecraft.mouseHandler.isMouseGrabbed()) {
+                hideMouse(false, false);
+            }
+        }
+        if (chordHeld || System.nanoTime() < steamChordSuppressUntilNanos) {
+            // Yield cleanly to Steam Chord Mode (e.g. holding '...' + trackpad to use the OS system mouse)
+            // so Controlify does not hide the system cursor, fight mode switching, or trigger faulty-input kicks.
+            return;
+        }
+
         boolean touchpadMoved = !outOfFocus && controller.touchpad().map(tp -> {
             for (var pad : tp.touchpads()) {
                 var d = pad.primaryFingerDelta();
@@ -595,15 +612,62 @@ public class Controlify implements ControlifyApi {
     }
 
     private void tickInactiveController(ControllerEntity controller) {
+        if (isSteamChordHeld(controller)) {
+            steamChordSuppressUntilNanos = System.nanoTime() + STEAM_CHORD_GRACE_NANOS;
+            return;
+        }
         InputComponent input = controller.input().orElseThrow();
         ControllerStateView state = input.stateNow();
 
         boolean thisControllerGivingInput = state.isGivingInput();
         boolean activeControllerGivingInput = getCurrentController().map(c -> c.input().orElseThrow().stateNow().isGivingInput()).orElse(false);
 
-        if (thisControllerGivingInput && !activeControllerGivingInput) {
+        // Do not auto-switch single-player focus to an inactive controller when only START is held,
+        // allowing split-screen mods (e.g. Tandem Craft) to use Hold-START drop-in without hijacking P1 or pausing.
+        if (thisControllerGivingInput && !activeControllerGivingInput && !isOnlyStartButtonHeld(state)) {
             this.setCurrentController(controller, true);
         }
+    }
+
+    private boolean isSteamChordHeld(ControllerEntity controller) {
+        Optional<InputComponent> inputOpt = controller.input();
+        if (inputOpt.isEmpty()) {
+            return false;
+        }
+        var raw = inputOpt.get().rawLiveStateNow();
+        var rawTick = inputOpt.get().rawStateNow();
+        if (raw.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.GUIDE_BUTTON)
+                || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.GUIDE_BUTTON)) {
+            return true;
+        }
+        // On Steam Controller / Steam Deck, MISC_1 / MISC_2 map to the '...' (Quick Access / Steam Chord) button
+        String ns = controller.info().type().namespace().getPath();
+        boolean isSteamHardware = controller.steamHaptics().isPresent()
+                || "steam_controller".equals(ns)
+                || "steam_deck".equals(ns);
+        return isSteamHardware && (
+                raw.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_1_BUTTON)
+                        || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_1_BUTTON)
+                        || raw.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_2_BUTTON)
+                        || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_2_BUTTON)
+        );
+    }
+
+    private static boolean isOnlyStartButtonHeld(ControllerStateView state) {
+        if (!state.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.START_BUTTON)) {
+            return false;
+        }
+        for (var btn : state.getButtons()) {
+            if (!btn.equals(dev.isxander.controlify.controller.input.GamepadInputs.START_BUTTON) && state.isButtonDown(btn)) {
+                return false;
+            }
+        }
+        for (var axis : state.getAxes()) {
+            if (Math.abs(state.getAxisState(axis) - state.getAxisResting(axis)) > 0.15f) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public ConfigManager config() {
@@ -730,6 +794,9 @@ public class Controlify implements ControlifyApi {
         if (!activeAllowKeyboardFallback) {
             return;
         }
+        if (hide && System.nanoTime() < steamChordSuppressUntilNanos) {
+            return;
+        }
         //? if >=1.21.9 {
         long handle = minecraft.getWindow().handle();
         //?} else {
@@ -814,6 +881,13 @@ public class Controlify implements ControlifyApi {
             return;
         }
         pollFrame();
+        if (getCurrentController().map(this::isSteamChordHeld).orElse(false)) {
+            steamChordSuppressUntilNanos = System.nanoTime() + STEAM_CHORD_GRACE_NANOS;
+            return;
+        }
+        if (System.nanoTime() < steamChordSuppressUntilNanos) {
+            return;
+        }
         inGameInputHandler().ifPresent(ih -> ih.processPlayerLook(tickDelta));
         if (virtualMouseHandler != null) {
             virtualMouseHandler.updateMouse();

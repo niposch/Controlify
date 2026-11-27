@@ -108,9 +108,9 @@ public class InputBindingImpl implements InputBinding {
 
     @Override
     public Component inputGlyph() {
-        return Controlify.instance().inputFontMapper().getComponentFromInputs(
+        return Controlify.instance().inputFontMapper().getComponentFromBind(
                 controllerType,
-                boundInput().getRelevantInputs()
+                boundInput()
         );
     }
 

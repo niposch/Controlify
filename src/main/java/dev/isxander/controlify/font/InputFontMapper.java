@@ -14,6 +14,7 @@ import dev.isxander.controlify.controller.id.ControllerType;
 import dev.isxander.controlify.platform.client.resource.SimpleControlifyReloadListener;
 import dev.isxander.controlify.utils.CUtil;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
@@ -110,7 +111,7 @@ public class InputFontMapper implements SimpleControlifyReloadListener<InputFont
             var combined = Component.empty();
             for (int i = 0; i < flattened.size(); i++) {
                 if (i > 0) {
-                    combined.append(Component.literal("/"));
+                    combined.append(Component.literal("/").withStyle(Style.EMPTY.withColor(0xFFAAAAAA)));
                 }
                 combined.append(getComponentFromInputs(namespace, flattened.get(i).getRelevantInputs()));
             }
@@ -126,16 +127,25 @@ public class InputFontMapper implements SimpleControlifyReloadListener<InputFont
         }
 
         FontMap fontMap = getMappings(namespace);
-
-        String literal = inputs.stream()
-                .map(input -> String.valueOf(getChar(fontMap, input)))
-                .collect(Collectors.joining("+"));
-
-        return Component.literal(literal).withStyle(style -> style
+        var fontStyle = Style.EMPTY
                 .withFont(CUtil.createResourceFont(fontMap.namespace().withPrefix("controller/")))
                 //? if >=1.21.4
                 .withShadowColor(0x00000000) // remove shadow
-                .withColor(0xFFFFFFFF)); // override color of font renderer so the glyph always renders properly
+                .withColor(0xFFFFFFFF); // override color of font renderer so the glyph always renders properly
+
+        if (inputs.size() == 1) {
+            return Component.literal(String.valueOf(getChar(fontMap, inputs.get(0)))).withStyle(fontStyle);
+        }
+
+        // Render separators in default font (controller bitmap fonts only define icon codepoints)
+        var combined = Component.empty();
+        for (int i = 0; i < inputs.size(); i++) {
+            if (i > 0) {
+                combined.append(Component.literal("+").withStyle(Style.EMPTY.withColor(0xFFAAAAAA)));
+            }
+            combined.append(Component.literal(String.valueOf(getChar(fontMap, inputs.get(i)))).withStyle(fontStyle));
+        }
+        return combined;
     }
 
     private char getChar(FontMap fontMap, Identifier input) {
