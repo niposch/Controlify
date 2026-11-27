@@ -640,7 +640,8 @@ public class Controlify implements ControlifyApi {
                 || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.GUIDE_BUTTON)) {
             return true;
         }
-        // On Steam Controller / Steam Deck, MISC_1 / MISC_2 map to the '...' (Quick Access / Steam Chord) button
+        // On Steam Controller / Steam Deck, MISC_1 (b11) is the '...' (Quick Access / Steam Chord) button.
+        // Do NOT include MISC_2 (b16), which maps to a touchpad click on Steam Controller 2nd Gen (Triton).
         String ns = controller.info().type().namespace().getPath();
         boolean isSteamHardware = controller.steamHaptics().isPresent()
                 || "steam_controller".equals(ns)
@@ -648,8 +649,6 @@ public class Controlify implements ControlifyApi {
         return isSteamHardware && (
                 raw.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_1_BUTTON)
                         || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_1_BUTTON)
-                        || raw.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_2_BUTTON)
-                        || rawTick.isButtonDown(dev.isxander.controlify.controller.input.GamepadInputs.MISC_2_BUTTON)
         );
     }
 

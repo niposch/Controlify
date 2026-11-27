@@ -259,7 +259,8 @@ public class SDL3GamepadDriver extends SDLCommonDriver<SDL_Gamepad> {
         state.setButton(GamepadInputs.RIGHT_PADDLE_1_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1));
         state.setButton(GamepadInputs.RIGHT_PADDLE_2_BUTTON, SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2));
 
-        boolean rawTouchpadClick = SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_TOUCHPAD);
+        boolean rawTouchpadClick = SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_TOUCHPAD)
+                || (this.isSteamTriton() && SDL_GetGamepadButton(ptrController, SDL_GAMEPAD_BUTTON_MISC2));
         if (this.numTouchpads >= 2 && this.touchpadComponent != null) {
             // Dual-trackpad controllers (Steam Controller 2nd Gen, Steam Deck): route the unified SDL
             // touchpad click to TOUCHPAD_1 (left pad) or TOUCHPAD_2 (right pad) by active touch/pressure,

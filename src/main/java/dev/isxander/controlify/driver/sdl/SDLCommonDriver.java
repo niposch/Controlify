@@ -407,7 +407,7 @@ public abstract class SDLCommonDriver<SDL_Controller> implements Driver {
     }
 
     /** Whether this is the 2026 Steam Controller ("Triton"), over USB, Bluetooth, or dongle. */
-    private boolean isSteamTriton() {
+    protected boolean isSteamTriton() {
         return (this.vendorId & 0xFFFF) == 0x28DE && switch (this.productId & 0xFFFF) {
             case 0x1302, 0x1303, 0x1304, 0x1305 -> true;
             default -> false;
