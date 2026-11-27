@@ -72,6 +72,12 @@ public interface ControlifyMultiplayerApi {
     void tickSession(@NotNull ControlifyPlayerSession session, boolean outOfFocus);
 
     /**
+     * Applies per-frame smooth camera look input (right stick, gyro, touchpad) for a session
+     * against the currently active {@code Minecraft.getInstance().player}.
+     */
+    void processSessionLook(@NotNull ControlifyPlayerSession session, float deltaTicks);
+
+    /**
      * Renders the virtual mouse, keyboard overlay, and screen processor overlay for a session
      * on the currently active screen.
      */

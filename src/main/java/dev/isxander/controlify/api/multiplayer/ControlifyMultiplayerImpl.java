@@ -67,7 +67,16 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
         Objects.requireNonNull(controllerUid, "controllerUid");
         Objects.requireNonNull(ownerId, "ownerId");
         String existing = claimedControllers.putIfAbsent(controllerUid, ownerId);
-        return existing == null || existing.equals(ownerId);
+        boolean claimed = existing == null || existing.equals(ownerId);
+        if (claimed) {
+            // Prevent the default single-player slot from also driving Player 1 with a claimed controller.
+            controlify.getCurrentController().ifPresent(current -> {
+                if (current.uid().equals(controllerUid)) {
+                    controlify.setCurrentController(null, false);
+                }
+            });
+        }
+        return claimed;
     }
 
     @Override
@@ -118,6 +127,13 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
         try (SessionScope ignored = pushSession(session)) {
             session.controller().ifPresent(controller ->
                     controlify.tickSessionController(controller, outOfFocus));
+        }
+    }
+
+    @Override
+    public void processSessionLook(@NotNull ControlifyPlayerSession session, float deltaTicks) {
+        try (SessionScope ignored = pushSession(session)) {
+            session.inGameInputHandler().ifPresent(handler -> handler.processPlayerLook(deltaTicks));
         }
     }
 

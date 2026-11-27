@@ -781,11 +781,22 @@ public class Controlify implements ControlifyApi {
     }
 
     public void tickSessionController(ControllerEntity controller, boolean outOfFocus) {
-        wrapControllerError(
-                () -> tickActiveController(controller, outOfFocus),
-                "Ticking multiplayer session controller",
-                controller
-        );
+        Set<BindContext> previousContexts = this.thisTickContexts;
+        this.thisTickContexts = BindContext.CONTEXTS.values().stream()
+                .filter(ctx -> ctx.isApplicable().apply(minecraft))
+                .collect(Collectors.toUnmodifiableSet());
+        try {
+            wrapControllerError(
+                    () -> tickActiveController(controller, outOfFocus),
+                    "Ticking multiplayer session controller",
+                    controller
+            );
+            if (minecraft.screen != null && virtualMouseHandler != null) {
+                virtualMouseHandler.updateMouse();
+            }
+        } finally {
+            this.thisTickContexts = previousContexts;
+        }
     }
 
     public ControlifyMultiplayerImpl.SessionSnapshot captureMultiplayerSnapshot() {
