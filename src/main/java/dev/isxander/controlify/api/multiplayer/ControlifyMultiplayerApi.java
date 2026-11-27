@@ -25,6 +25,14 @@ public interface ControlifyMultiplayerApi {
     void setMultiplayerMode(boolean enabled);
 
     /**
+     * Returns true when Player 1 is assigned exclusively to Keyboard+Mouse while split-screen is active,
+     * keeping Controlify's primary session in {@code KEYBOARD_MOUSE} mode without controller glyphs.
+     */
+    boolean isPrimaryUsesKeyboardMouse();
+
+    void setPrimaryUsesKeyboardMouse(boolean kbOnly);
+
+    /**
      * All currently connected controllers discovered by Controlify's ControllerManager.
      */
     @NotNull List<ControllerEntity> getConnectedControllers();

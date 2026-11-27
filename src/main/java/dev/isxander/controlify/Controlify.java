@@ -414,7 +414,10 @@ public class Controlify implements ControlifyApi {
             config().saveIfDirty();
         }
 
-        setupWizards.add(wizard);
+        // Do not push modal setup wizard screens onto Player 1 while split-screen is active
+        if (!multiplayer.isMultiplayerMode()) {
+            setupWizards.add(wizard);
+        }
     }
 
     /**
@@ -434,8 +437,13 @@ public class Controlify implements ControlifyApi {
     }
 
     private void selectFirstConnectedController() {
+        if (multiplayer.isMultiplayerMode() && multiplayer.isPrimaryUsesKeyboardMouse()) {
+            this.setCurrentController(null, false);
+            return;
+        }
         Optional<ControllerEntity> firstController = controllerManager.getConnectedControllers()
                 .stream()
+                .filter(c -> !multiplayer.isMultiplayerMode() || !multiplayer.isControllerClaimed(c.uid()))
                 .findFirst();
         this.setCurrentController(firstController.orElse(null), true);
     }
@@ -480,8 +488,19 @@ public class Controlify implements ControlifyApi {
 
         LowBatteryNotifier.tick();
 
+        if (multiplayer.isMultiplayerMode() && multiplayer.isPrimaryUsesKeyboardMouse()) {
+            // Keep Player 1 strictly in Keyboard+Mouse mode so Controlify never attaches controller
+            // glyphs/keybinds or virtual mouse prompts to the non-controller player.
+            if (this.currentController != null || this.currentInputMode != InputMode.KEYBOARD_MOUSE) {
+                this.setCurrentController(null, false);
+            }
+            return;
+        }
+
         getCurrentController().ifPresent(currentController -> {
-            if (!multiplayer.isMultiplayerMode() || !multiplayer.isControllerClaimed(currentController.uid())) {
+            String owner = multiplayer.getControllerOwner(currentController.uid()).orElse(null);
+            boolean ownedBySecondary = owner != null && !"slot-1".equals(owner);
+            if (!multiplayer.isMultiplayerMode() || !ownedBySecondary) {
                 wrapControllerError(
                         () -> tickActiveController(currentController, outOfFocus),
                         "Ticking current controller",

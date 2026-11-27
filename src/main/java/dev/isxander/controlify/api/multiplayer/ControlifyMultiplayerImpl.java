@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi {
     private final Controlify controlify;
     private boolean multiplayerMode = false;
+    private boolean primaryUsesKeyboardMouse = false;
     private final Map<String, String> claimedControllers = new ConcurrentHashMap<>();
     private final Map<String, ControllerEntity> virtualControllers = new ConcurrentHashMap<>();
     private final Deque<SessionSnapshot> sessionStack = new ArrayDeque<>();
@@ -53,6 +54,30 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     @Override
     public void setMultiplayerMode(boolean enabled) {
         this.multiplayerMode = enabled;
+        if (enabled && primaryUsesKeyboardMouse) {
+            controlify.setCurrentController(null, false);
+        } else if (enabled) {
+            // Release any controller claimed by a secondary player from the primary single-player slot
+            controlify.getCurrentController().ifPresent(current -> {
+                String owner = claimedControllers.get(current.uid());
+                if (owner != null && !"slot-1".equals(owner)) {
+                    controlify.setCurrentController(null, false);
+                }
+            });
+        }
+    }
+
+    @Override
+    public boolean isPrimaryUsesKeyboardMouse() {
+        return primaryUsesKeyboardMouse;
+    }
+
+    @Override
+    public void setPrimaryUsesKeyboardMouse(boolean kbOnly) {
+        this.primaryUsesKeyboardMouse = kbOnly;
+        if (multiplayerMode && kbOnly) {
+            controlify.setCurrentController(null, false);
+        }
     }
 
     @Override
@@ -84,8 +109,10 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
         Objects.requireNonNull(ownerId, "ownerId");
         String existing = claimedControllers.putIfAbsent(controllerUid, ownerId);
         boolean claimed = existing == null || existing.equals(ownerId);
-        if (claimed) {
-            // Prevent the default single-player slot from also driving Player 1 with a claimed controller.
+        if (claimed && multiplayerMode && !"slot-1".equals(ownerId)) {
+            // Prevent the default single-player slot from also driving Player 1 with a secondary player's controller
+            // while split-screen is actively running. On the Title Screen (multiplayerMode == false), controllers
+            // remain usable for menu navigation.
             controlify.getCurrentController().ifPresent(current -> {
                 if (current.uid().equals(controllerUid)) {
                     controlify.setCurrentController(null, false);
