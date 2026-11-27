@@ -19,6 +19,8 @@ import dev.isxander.controlify.driver.sdl.SDLNativesLoader;
 import dev.isxander.controlify.driver.sdl.SDLUtil;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckDriver;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckUtil;
+import dev.isxander.controlify.driver.xinput.XInputBridgeClient;
+import dev.isxander.controlify.driver.xinput.XInputBridgeDriver;
 import dev.isxander.controlify.hid.ControllerHIDService;
 import dev.isxander.controlify.hid.HIDDevice;
 import dev.isxander.controlify.hid.HIDID;
@@ -113,6 +115,8 @@ public class SDLControllerManager extends AbstractControllerManager {
             }
         }
 
+        syncXInputBridgeControllers(true);
+
         super.tick(outOfFocus);
     }
 
@@ -129,10 +133,56 @@ public class SDLControllerManager extends AbstractControllerManager {
             );
             controllerOpt.ifPresent(controller -> onControllerConnected(controller, false));
         }
+
+        syncXInputBridgeControllers(false);
+    }
+
+    private void syncXInputBridgeControllers(boolean hotplug) {
+        if (!XInputBridgeClient.isRunning()) {
+            return;
+        }
+        ControllerType xboxType = new ControllerType("Xbox Controller", "default", CUtil.rl("xbox_one"), false, false);
+        for (int slot = 0; slot < XInputBridgeClient.MAX_SLOTS; slot++) {
+            XInputBridgeUniqueControllerID ucid = new XInputBridgeUniqueControllerID(slot);
+            boolean shouldExpose = XInputBridgeClient.shouldExposeBridgedSlot(slot);
+            ControllerEntity existing = controllersByJid.get(ucid);
+
+            if (shouldExpose && existing == null) {
+                Optional<ControllerEntity> created = tryCreate(
+                        ucid,
+                        new ControllerHIDService.ControllerHIDInfo(xboxType, Optional.empty())
+                );
+                created.ifPresent(controller -> {
+                    if (hotplug) {
+                        ControllerUtils.wrapControllerError(() -> onControllerConnected(controller, true), "Connecting XInput bridged controller", controller);
+                    } else {
+                        onControllerConnected(controller, false);
+                    }
+                });
+            } else if (!shouldExpose && existing != null) {
+                onControllerRemoved(existing);
+            }
+        }
     }
 
     @Override
     protected Optional<ControllerEntity> createController(UniqueControllerID ucid, ControllerHIDService.ControllerHIDInfo hidInfo, ControlifyLogger controllerLogger) {
+        if (ucid instanceof XInputBridgeUniqueControllerID bridged) {
+            controllerLogger.debugLog("Creating XInput bridged controller for slot {}", bridged.slot());
+            List<Driver> drivers = List.of(new XInputBridgeDriver(bridged.slot()));
+            CompoundDriver compoundDriver = new CompoundDriver(drivers);
+            ControllerInfo info = new ControllerInfo(ucid, hidInfo.type(), hidInfo.hidDevice());
+            ControllerEntity controller = new ControllerEntity(
+                    info,
+                    compoundDriver,
+                    this.controlify.config().getSettings().getOrCreateProfileSettings(info.type().namespace()),
+                    ProfileSettings.createDefault(info.type().namespace()),
+                    controllerLogger
+            );
+            this.addController(ucid, controller);
+            return Optional.of(controller);
+        }
+
         SDL_JoystickID jid = ((SDLUniqueControllerID) ucid).jid();
         controllerLogger.debugLog("Creating controller: {}", jid.intValue());
 
@@ -274,19 +324,41 @@ public class SDLControllerManager extends AbstractControllerManager {
 
     @Override
     public boolean probeConnectedControllers() {
-        return SDL_HasJoystick() || SDL_HasGamepad();
+        if (SDL_HasJoystick() || SDL_HasGamepad()) {
+            return true;
+        }
+        if (XInputBridgeClient.isRunning()) {
+            for (int slot = 0; slot < XInputBridgeClient.MAX_SLOTS; slot++) {
+                if (XInputBridgeClient.shouldExposeBridgedSlot(slot)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override
     public boolean isControllerGamepad(UniqueControllerID ucid) {
+        if (ucid instanceof XInputBridgeUniqueControllerID) {
+            return true;
+        }
         SDL_JoystickID jid = ((SDLUniqueControllerID) ucid).jid;
         return SDL_IsGamepad(jid);
     }
 
     @Override
     protected String getControllerSystemName(UniqueControllerID ucid) {
+        if (ucid instanceof XInputBridgeUniqueControllerID bridged) {
+            return "Xbox Controller (XInput #" + (bridged.slot() + 1) + ")";
+        }
         SDL_JoystickID jid = ((SDLUniqueControllerID) ucid).jid;
         return isControllerGamepad(ucid) ? SDL_GetGamepadNameForID(jid) : SDL_GetJoystickNameForID(jid);
+    }
+
+    @Override
+    public void close() {
+        XInputBridgeClient.shutdown();
+        super.close();
     }
 
     private Optional<ControllerEntity> getController(UniqueControllerID ucid) {
@@ -342,6 +414,13 @@ public class SDLControllerManager extends AbstractControllerManager {
         }
 
         return Optional.empty();
+    }
+
+    public record XInputBridgeUniqueControllerID(int slot) implements UniqueControllerID {
+        @Override
+        public String toString() {
+            return "XINPUT-BRIDGE-" + slot;
+        }
     }
 
     public record SDLUniqueControllerID(@NotNull SDL_JoystickID jid) implements UniqueControllerID {
