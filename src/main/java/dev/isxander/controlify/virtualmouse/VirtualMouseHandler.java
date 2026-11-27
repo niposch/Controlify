@@ -60,7 +60,11 @@ public class VirtualMouseHandler {
         this.minecraft = Minecraft.getInstance();
         this.snapPoints = collectSnapPoints();
 
-        ControlifyEvents.INPUT_MODE_CHANGED.register(event -> this.onInputModeChanged(event.mode()));
+        ControlifyEvents.INPUT_MODE_CHANGED.register(event -> {
+            if (Controlify.instance().virtualMouseHandler() == this) {
+                this.onInputModeChanged(event.mode());
+            }
+        });
     }
 
     public void handleControllerInput(ControllerEntity controller) {
@@ -447,7 +451,7 @@ public class VirtualMouseHandler {
             } else {
                 disableVirtualMouse();
             }
-            if (Controlify.instance().currentInputMode().isController())
+            if (Controlify.instance().currentInputMode().isController() && Controlify.instance().isActiveKeyboardFallbackAllowed())
                 GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN);
         } else if (virtualMouseEnabled) {
             disableVirtualMouse();
@@ -498,15 +502,21 @@ public class VirtualMouseHandler {
         /*var windowHandle = minecraft.getWindow().getWindow();
          *///?}
 
-        GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+        if (Controlify.instance().isActiveKeyboardFallbackAllowed()) {
+            GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+        }
         virtualMouseEnabled = true;
 
-        if (minecraft.mouseHandler.xpos() == -50 && minecraft.mouseHandler.ypos() == -50) {
-            targetX = currentX = minecraft.getWindow().getScreenWidth() / 2f;
-            targetY = currentY = minecraft.getWindow().getScreenHeight() / 2f;
+        double curX = minecraft.mouseHandler.xpos();
+        double curY = minecraft.mouseHandler.ypos();
+        int screenW = minecraft.getWindow().getScreenWidth();
+        int screenH = minecraft.getWindow().getScreenHeight();
+        if ((curX == -50 && curY == -50) || curX < 0 || curY < 0 || curX > screenW || curY > screenH) {
+            targetX = currentX = screenW / 2f;
+            targetY = currentY = screenH / 2f;
         } else {
-            targetX = currentX = minecraft.mouseHandler.xpos();
-            targetY = currentY = minecraft.mouseHandler.ypos();
+            targetX = currentX = curX;
+            targetY = currentY = curY;
         }
         setMousePosition();
 
@@ -536,7 +546,12 @@ public class VirtualMouseHandler {
         ((MouseHandlerAccessor) minecraft.mouseHandler).setMouseGrabbed(false);
 
         Controlify.instance().hideMouse(true, true);
-        GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+        if (Controlify.instance().isActiveKeyboardFallbackAllowed()) {
+            GLFW.glfwSetInputMode(windowHandle, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+        } else {
+            targetX = currentX = -1000;
+            targetY = currentY = -1000;
+        }
         setMousePosition();
         virtualMouseEnabled = false;
         targetX = currentX = minecraft.mouseHandler.xpos();
@@ -549,15 +564,20 @@ public class VirtualMouseHandler {
     }
 
     private void setMousePosition() {
-        GLFW.glfwSetCursorPos(
-                //? if >=1.21.9 {
-                minecraft.getWindow().handle(),
-                //?} else {
-                /*minecraft.getWindow().getWindow(),
-                *///?}
-                targetX,
-                targetY
-        );
+        //? if >=1.21.9 {
+        var windowHandle = minecraft.getWindow().handle();
+        //?} else {
+        /*var windowHandle = minecraft.getWindow().getWindow();
+        *///?}
+        if (Controlify.instance().isActiveKeyboardFallbackAllowed()) {
+            GLFW.glfwSetCursorPos(
+                    windowHandle,
+                    targetX,
+                    targetY
+            );
+        } else {
+            ((MouseHandlerAccessor) minecraft.mouseHandler).invokeOnMove(windowHandle, targetX, targetY);
+        }
     }
 
     public boolean requiresVirtualMouse() {
