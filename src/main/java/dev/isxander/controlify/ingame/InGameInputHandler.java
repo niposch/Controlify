@@ -13,7 +13,11 @@ import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.controller.gyro.GyroButtonMode;
 import dev.isxander.controlify.controller.gyro.GyroComponent;
 import dev.isxander.controlify.controller.input.InputComponent;
+import dev.isxander.controlify.controller.touchpad.CursorResponse;
+import dev.isxander.controlify.controller.touchpad.TrackballMode;
+import dev.isxander.controlify.controller.input.GamepadInputs;
 import dev.isxander.controlify.controller.touchpad.Touchpads;
+import dev.isxander.controlify.ingame.aimassist.AimAssist;
 import dev.isxander.controlify.driver.steam.SteamHapticReports;
 import dev.isxander.controlify.driver.steamdeck.SteamDeckDriver;
 import dev.isxander.controlify.gui.screen.RadialItems;
@@ -57,6 +61,23 @@ public class InGameInputHandler {
     private boolean wasAiming;
     private Animation flickAnimation;
     private float trackpadLookHapticAccum;
+    // trackpad camera: precision curve, press stabilization, frame smoothing and a short "throw"
+    private final java.util.ArrayDeque<double[]> lookPadSamples = new java.util.ArrayDeque<>(); // raw {nanos, yaw, pitch}
+    private final java.util.ArrayDeque<double[]> lookPadApplied = new java.util.ArrayDeque<>(); // applied {nanos, yaw, pitch}
+    private final Vector2d lookPadPending = new Vector2d();
+    private boolean lookPadWasTouching;
+    private long lookPadLastMoveNanos;
+    private double lookPadSpeed;      // smoothed thumb speed, pad widths / second
+    private boolean lookPadClickHeld;
+    private long lookPadLockUntil;
+    private final Vector2d lookPadLockAccum = new Vector2d();
+    // throw: exponential glide that starts at the release speed; distance scales with flick speed
+    private final Vector2d throwDirection = new Vector2d(); // unit-ish direction (vertical already reduced)
+    private double throwSpeed;                                // current glide speed, deg/s
+    private TrackballMode throwActiveMode = TrackballMode.OFF;
+    private float throwHapticAccum;
+    private final AimAssist aimAssist = new AimAssist();
+    private long lastPrecisionAimNanos = Long.MIN_VALUE / 2;
     private float inGameTrackpadScrollAccum;
 
     private boolean shouldShowPlayerList;
@@ -347,25 +368,62 @@ public class InGameInputHandler {
         });
     }
 
+    private void resetTrackball() {
+        lookPadSamples.clear();
+        lookPadApplied.clear();
+        lookPadPending.set(0);
+        lookPadWasTouching = false;
+        lookPadSpeed = 0;
+        lookPadLockUntil = 0;
+        lookPadLockAccum.set(0);
+        stopThrow();
+    }
+
+    private void stopThrow() {
+        throwDirection.set(0);
+        throwSpeed = 0;
+        throwHapticAccum = 0f;
+    }
+
+    /** Release speed (deg/s) below which lifting the thumb never throws: slow adjustments stop dead. */
+    private static final double THROW_MIN_SPEED = 220.0;
+    /** Only motion in this window before lift counts towards the throw. */
+    private static final long THROW_WINDOW_NANOS = 50_000_000L;
+    /** If the thumb stopped this long before lifting, it was a placement, not a throw. */
+    private static final long THROW_STALE_NANOS = 35_000_000L;
+    /** Frame smoothing time constant: evens out touch-report vs render-frame aliasing, ~imperceptible latency. */
+    private static final double LOOK_SMOOTH_SECONDS = 0.010;
+    /** Press stabilization: how far back the thumb squish starts before the click registers. */
+    private static final long SQUISH_WINDOW_NANOS = 100_000_000L;
+    /** ...and how long the camera must have been still before that for the motion to count as squish. */
+    private static final long REST_WINDOW_NANOS = 150_000_000L;
+    private static final double REST_MAX_DEG = 0.6;
+    private static final double SQUISH_MAX_DEG = 8.0;
+    private static final long PRESS_LOCK_NANOS = 140_000_000L;
+    private static final long RELEASE_LOCK_NANOS = 110_000_000L;
+    /** Movement during a lock beyond this is a deliberate drag/aim and is let through. */
+    private static final double LOCK_BREAKOUT_DEG = 2.5;
+    private static final long APPLIED_HISTORY_NANOS = 400_000_000L;
+
     protected void handleTrackpadLook(Vector2d impulse, LocalPlayer player, float deltaTime) {
         TouchpadSettings tpSettings = controller.settings().touchpad;
-        if (!tpSettings.lookEnabled) {
-            return;
-        }
         var touchpadOpt = controller.touchpad();
-        if (touchpadOpt.isEmpty()) {
+        if (!tpSettings.lookEnabled || touchpadOpt.isEmpty()) {
+            resetTrackball();
             return;
         }
         Touchpads.Touchpad[] pads = touchpadOpt.get().touchpads();
         if (pads.length == 0) {
+            resetTrackball();
             return;
         }
         // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad looks
         Touchpads.Touchpad lookPad = pads.length >= 2 ? pads[1] : pads[0];
-        Vector2f delta = lookPad.framePrimaryDelta();
-        if (delta.x == 0f && delta.y == 0f) {
-            return;
-        }
+        var fingers = lookPad.liveFingersNow();
+        boolean touching = !fingers.isEmpty();
+        TrackballMode throwMode = tpSettings.trackballMode;
+        long now = System.nanoTime();
+        double dtSec = Math.max(deltaTime, 1e-4f) / 20.0;
 
         InputSettings inputSettings = controller.settings().input;
         float aimMultiplier = 1f;
@@ -377,10 +435,151 @@ public class InGameInputHandler {
             };
         }
 
-        double yawDeg = delta.x * 160.0 * tpSettings.lookSensitivity * aimMultiplier;
-        double pitchDeg = delta.y * 120.0 * tpSettings.lookSensitivity * aimMultiplier;
+        // per-frame (not tick-latched) pad click, so stabilization reacts the moment the click registers
+        boolean clickNow = controller.input()
+                .map(i -> i.rawLiveStateNow().isButtonDown(GamepadInputs.TOUCHPAD_1_BUTTON)
+                        || i.rawLiveStateNow().isButtonDown(GamepadInputs.TOUCHPAD_2_BUTTON))
+                .orElse(false) && touching;
+        boolean stabilize = tpSettings.clickStabilization;
+
+        double yawDeg = 0.0;
+        double pitchDeg = 0.0;
+        boolean throwing = false;
+
+        if (touching) {
+            // touching the pad always stops any throw immediately
+            stopThrow();
+
+            Vector2f delta = lookPad.framePrimaryDelta();
+            // thumb-arc compensation
+            float angle = tpSettings.thumbAngle * Mth.DEG_TO_RAD;
+            float cos = Mth.cos(angle), sin = Mth.sin(angle);
+            float dx = delta.x * cos - delta.y * sin;
+            float dy = delta.x * sin + delta.y * cos;
+
+            // same response curve as the menu cursor, so the camera feels like the desktop pointer does
+            double inst = Math.hypot(dx, dy) / dtSec;
+            lookPadSpeed += (inst - lookPadSpeed) * (1.0 - Math.exp(-dtSec / CursorResponse.SPEED_SMOOTHING_SECONDS));
+            double gain = tpSettings.lookResponse.gain(lookPadSpeed);
+
+            double rawYaw = dx * 160.0 * tpSettings.lookSensitivity * aimMultiplier * gain;
+            double rawPitch = dy * 160.0 * tpSettings.lookVerticalScale * tpSettings.lookSensitivity * aimMultiplier * gain;
+
+            if (rawYaw != 0.0 || rawPitch != 0.0) {
+                lookPadLastMoveNanos = now;
+                lookPadSamples.addLast(new double[]{now, rawYaw, rawPitch});
+            }
+            while (!lookPadSamples.isEmpty() && now - (long) lookPadSamples.peekFirst()[0] > THROW_WINDOW_NANOS) {
+                lookPadSamples.removeFirst();
+            }
+
+            if (stabilize) {
+                // click edges: undo the squish that happened just before the click (only if the view was
+                //    resting), then hold still briefly unless the thumb clearly keeps moving
+                if (clickNow && !lookPadClickHeld) {
+                    Vector2d squish = rewindableSquish(now);
+                    if (squish != null) {
+                        yawDeg -= squish.x;
+                        pitchDeg -= squish.y;
+                        // the undo is itself "applied" motion: keep history consistent
+                        lookPadApplied.addLast(new double[]{now, -squish.x, -squish.y});
+                    }
+                    lookPadLockUntil = now + PRESS_LOCK_NANOS;
+                    lookPadLockAccum.set(0);
+                } else if (!clickNow && lookPadClickHeld) {
+                    lookPadLockUntil = now + RELEASE_LOCK_NANOS;
+                    lookPadLockAccum.set(0);
+                }
+                if (now < lookPadLockUntil) {
+                    lookPadLockAccum.add(rawYaw, rawPitch);
+                    if (lookPadLockAccum.length() > LOCK_BREAKOUT_DEG) {
+                        rawYaw = lookPadLockAccum.x;
+                        rawPitch = lookPadLockAccum.y;
+                        lookPadLockUntil = 0;
+                    } else {
+                        rawYaw = 0;
+                        rawPitch = 0;
+                    }
+                }
+            }
+            lookPadClickHeld = clickNow;
+
+            // 1:1 displacement, lightly smoothed (total displacement is preserved exactly)
+            lookPadPending.add(rawYaw, rawPitch);
+            double alpha = 1.0 - Math.exp(-dtSec / LOOK_SMOOTH_SECONDS);
+            double outYaw = lookPadPending.x * alpha;
+            double outPitch = lookPadPending.y * alpha;
+            lookPadPending.sub(outYaw, outPitch);
+            yawDeg += outYaw;
+            pitchDeg += outPitch;
+            lookPadApplied.addLast(new double[]{now, outYaw, outPitch});
+            while (!lookPadApplied.isEmpty() && now - (long) lookPadApplied.peekFirst()[0] > APPLIED_HISTORY_NANOS) {
+                lookPadApplied.removeFirst();
+            }
+            lookPadWasTouching = true;
+        } else {
+            lookPadClickHeld = false;
+            lookPadLockUntil = 0;
+            lookPadSpeed = 0;
+            lookPadApplied.clear();
+            if (lookPadWasTouching) {
+                lookPadWasTouching = false;
+                // flush whatever the smoother still held so manual aim lands exactly where the thumb left it
+                yawDeg += lookPadPending.x;
+                pitchDeg += lookPadPending.y;
+                lookPadPending.set(0);
+
+                if (throwMode != TrackballMode.OFF && now - lookPadLastMoveNanos <= THROW_STALE_NANOS
+                        && !lookPadSamples.isEmpty()) {
+                    double sumYaw = 0, sumPitch = 0;
+                    for (double[] sample : lookPadSamples) {
+                        sumYaw += sample[1];
+                        sumPitch += sample[2];
+                    }
+                    double span = Math.max((now - (long) lookPadSamples.peekFirst()[0]) / 1e9, 0.016);
+                    double vYaw = sumYaw / span;
+                    double vPitch = sumPitch / span;
+                    double v0 = Math.hypot(vYaw, vPitch);
+                    if (v0 >= THROW_MIN_SPEED) {
+                        // distance grows with flick speed but is capped, so a throw only carries the turn a bit further.
+                        // Duration is chosen so the glide starts at the release speed (no braking jolt) and then
+                        // decelerates evenly to a stop.
+                        // Glide starts at exactly the release speed. Vertical carries less so flicks stay level.
+                        double dirYaw = vYaw / v0, dirPitch = vPitch / v0 * 0.5;
+                        throwDirection.set(dirYaw, dirPitch);
+                        throwSpeed = v0;
+                        throwActiveMode = throwMode;
+                    }
+                }
+                lookPadSamples.clear();
+            }
+
+            if (throwSpeed > 0) {
+                // Friction dv/dt = -(a*v + b*v^2): every throw shares the same gentle exponential tail (a), and
+                // fast flicks bleed off their extra speed early (b), so distance keeps growing with flick speed but
+                // ever more slowly - no hard cap, no sudden stop. Integrated exactly, so it's frame-rate independent.
+                double fa = 1.0 / throwTail(throwActiveMode);
+                double fb = throwHighSpeedDrag(throwActiveMode);
+                double v = throwSpeed;
+                double decay = 1.0 - Math.exp(-fa * dtSec);
+                double dist = Math.log1p(fb * v / fa * decay) / fb;
+                double vNext = fa * v * (1.0 - decay) / (fa + fb * v * decay);
+                yawDeg += throwDirection.x * dist;
+                pitchDeg += throwDirection.y * dist;
+                throwSpeed = vNext;
+                throwing = true;
+                if (throwSpeed < 3.0) { // imperceptibly slow: just stop, no remainder jump
+                    stopThrow();
+                }
+            }
+        }
+
         if (inputSettings.sensitivity.vLookInvert) {
             pitchDeg *= -1.0;
+        }
+
+        if (yawDeg == 0.0 && pitchDeg == 0.0) {
+            return;
         }
 
         // Convert direct per-frame degree displacement to degrees-per-tick so LOOK_INPUT_MODIFIER
@@ -389,14 +588,74 @@ public class InGameInputHandler {
         impulse.y += pitchDeg / deltaTime;
 
         if (tpSettings.hapticFeedback) {
-            trackpadLookHapticAccum += (float) Math.hypot(delta.x, delta.y);
-            if (trackpadLookHapticAccum >= 0.08f) {
-                trackpadLookHapticAccum %= 0.08f;
-                controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
-                        SteamHapticReports.Output.TRACKPAD_RIGHT, 0.22f
-                ));
+            if (throwing) {
+                // light ticks while coasting; constant distance per tick so they space out as it slows
+                throwHapticAccum += (float) Math.hypot(yawDeg, pitchDeg);
+                if (throwHapticAccum >= 4f) {
+                    throwHapticAccum %= 4f;
+                    controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                            SteamHapticReports.Output.TRACKPAD_RIGHT, 0.12f
+                    ));
+                }
+            } else {
+                trackpadLookHapticAccum += (float) Math.hypot(yawDeg, pitchDeg) / 160f / Math.max(tpSettings.lookSensitivity, 0.01f);
+                if (trackpadLookHapticAccum >= 0.08f) {
+                    trackpadLookHapticAccum %= 0.08f;
+                    controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
+                            SteamHapticReports.Output.TRACKPAD_RIGHT, 0.22f
+                    ));
+                }
             }
         }
+    }
+
+    /**
+     * Camera displacement from the last ~100ms that should be undone because it was thumb squish:
+     * only when the view had been resting before that, and only if it is small. Otherwise {@code null}.
+     */
+    private Vector2d rewindableSquish(long now) {
+        double restYaw = 0, restPitch = 0, squishYaw = 0, squishPitch = 0;
+        boolean restCovered = false;
+        for (double[] e : lookPadApplied) {
+            long age = now - (long) e[0];
+            if (age <= SQUISH_WINDOW_NANOS) {
+                squishYaw += e[1];
+                squishPitch += e[2];
+            } else if (age <= SQUISH_WINDOW_NANOS + REST_WINDOW_NANOS) {
+                restYaw += Math.abs(e[1]);
+                restPitch += Math.abs(e[2]);
+                restCovered = true;
+            }
+        }
+        // the thumb must have been on the pad and still before the press
+        if (!restCovered || Math.hypot(restYaw, restPitch) > REST_MAX_DEG) return null;
+        if (Math.hypot(squishYaw, squishPitch) > SQUISH_MAX_DEG) return null;
+        if (squishYaw == 0 && squishPitch == 0) return null;
+        return new Vector2d(squishYaw, squishPitch);
+    }
+
+    /** Time constant (s) of the glide's slow tail: how long a gentle throw keeps coasting. */
+    private static double throwTail(TrackballMode mode) {
+        return switch (mode) {
+            case LOW -> 0.17;
+            case MEDIUM -> 0.12;
+            case HIGH -> 0.08;
+            case OFF -> 0.01;
+        };
+    }
+
+    /**
+     * Extra drag at high speed (per degree). Throw distance is ln(1 + b*v0*tail)/b: roughly v0*tail for normal
+     * flicks, growing only logarithmically for very hard ones (Medium: ~27 deg at 250 deg/s, ~81 deg at 1000,
+     * ~128 deg at 2000).
+     */
+    private static double throwHighSpeedDrag(TrackballMode mode) {
+        return switch (mode) {
+            case LOW -> 0.006;
+            case MEDIUM -> 0.009;
+            case HIGH -> 0.014;
+            case OFF -> 1.0;
+        };
     }
 
     protected void handleRegularLook(InputComponent input, Vector2d impulse, boolean aiming, LocalPlayer player) {
@@ -535,6 +794,8 @@ public class InGameInputHandler {
             lookInputX = 0;
             lookInputY = 0;
             gyroInput.set(0);
+            resetTrackball();
+            aimAssist.reset();
             return;
         }
 
@@ -543,12 +804,49 @@ public class InGameInputHandler {
         Vector2d lookImpulse = new Vector2d();
         controller.gyro().ifPresent(gyro -> handleGyroLook(gyro, lookImpulse, aiming, deltaTime));
         handleTrackpadLook(lookImpulse, player, deltaTime);
+        Vector2d nonStickImpulse = new Vector2d(lookImpulse);
 
         boolean flickStickEnabled = controller.gyro()
                 .map(gyro -> gyro.settings().lookSensitivity > 0 && gyro.settings().flickStick)
                 .orElse(false);
+        Vector2d stickImpulse = new Vector2d();
         if (!flickStickEnabled) {
-            controller.input().ifPresent(input -> handleRegularLook(input, lookImpulse, aiming, player));
+            controller.input().ifPresent(input -> handleRegularLook(input, stickImpulse, aiming, player));
+        }
+
+        // optional aim assist (slowdown + gentle tracking), applied to stick look by default
+        float rawLookX = ControlifyBindings.LOOK_RIGHT.on(controller).liveAnalogueNow()
+                - ControlifyBindings.LOOK_LEFT.on(controller).liveAnalogueNow();
+        float rawLookY = ControlifyBindings.LOOK_DOWN.on(controller).liveAnalogueNow()
+                - ControlifyBindings.LOOK_UP.on(controller).liveAnalogueNow();
+        float rawMoveX = ControlifyBindings.WALK_RIGHT.on(controller).liveAnalogueNow()
+                - ControlifyBindings.WALK_LEFT.on(controller).liveAnalogueNow();
+        float rawMoveY = ControlifyBindings.WALK_BACKWARD.on(controller).liveAnalogueNow()
+                - ControlifyBindings.WALK_FORWARD.on(controller).liveAnalogueNow();
+        float stickMag = Math.min(1f, (float) Math.hypot(rawLookX, rawLookY));
+        float moveMag = Math.min(1f, (float) Math.hypot(rawMoveX, rawMoveY));
+        AimAssist.Result assist = aimAssist.update(
+                controller.settings().aimAssist, player, stickMag, rawLookX, rawLookY, moveMag, deltaTime);
+        stickImpulse.mul(assist.slowdown());
+        var aimCfg = controller.settings().aimAssist.resolve();
+        if (aimCfg != null && aimCfg.applyToGyroAndTrackpad()) {
+            nonStickImpulse.mul(assist.slowdown());
+        }
+        lookImpulse.set(nonStickImpulse).add(stickImpulse);
+        // Tracking is thumbstick-focused: it never steers while you're aiming with the trackpad or gyro
+        // (or shortly after a pad stroke), unless "Apply to Gyro & Trackpad" is enabled.
+        long nowNanos = System.nanoTime();
+        boolean padTouching = controller.touchpad().map(tp -> {
+            var pads = tp.touchpads();
+            return pads.length > 0 && !(pads.length >= 2 ? pads[1] : pads[0]).liveFingersNow().isEmpty();
+        }).orElse(false);
+        if (nonStickImpulse.lengthSquared() > 1e-8 || padTouching) {
+            lastPrecisionAimNanos = nowNanos;
+        }
+        boolean precisionAiming = nowNanos - lastPrecisionAimNanos < 400_000_000L;
+        boolean allowNudge = aimCfg != null && (aimCfg.applyToGyroAndTrackpad() || !precisionAiming);
+        if (allowNudge && (assist.nudgeYaw() != 0f || assist.nudgePitch() != 0f)) {
+            player.turn(assist.nudgeYaw() / 0.15, assist.nudgePitch() / 0.15);
         }
 
         var modifier = new LookInputModifier(new Vector2f((float) lookImpulse.x, (float) lookImpulse.y), controller);

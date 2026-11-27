@@ -14,6 +14,13 @@ public interface ISnapBehaviour {
         }
     }
 
+    /**
+     * Collects only the centres of real inventory item slots (never buttons, tabs or other widgets).
+     * Used for gentle settle-on-lift snapping with trackpads.
+     */
+    default void controlify$collectItemSlotPoints(Consumer<SnapPoint> consumer) {
+    }
+
     @Deprecated
     default Set<SnapPoint> getSnapPoints() {
         return Set.of();

@@ -1,6 +1,8 @@
 package dev.isxander.controlify.config.settings.profile;
 
 import dev.isxander.controlify.config.dto.profile.TouchpadConfig;
+import dev.isxander.controlify.controller.touchpad.CursorResponse;
+import dev.isxander.controlify.controller.touchpad.TrackballMode;
 
 public class TouchpadSettings {
     public boolean virtualMouseEnabled;
@@ -10,6 +12,14 @@ public class TouchpadSettings {
     public boolean lookEnabled;
     public float lookSensitivity;
     public boolean hapticFeedback;
+    public TrackballMode trackballMode;
+    public float lookVerticalScale;
+    /** Thumb-arc compensation in degrees (positive rotates swipes clockwise). */
+    public float thumbAngle;
+    public CursorResponse cursorResponse;
+    public boolean clickStabilization;
+    public boolean snapToItemSlots;
+    public CursorResponse lookResponse;
 
     public TouchpadSettings(
             boolean virtualMouseEnabled,
@@ -18,7 +28,14 @@ public class TouchpadSettings {
             float scrollSensitivity,
             boolean lookEnabled,
             float lookSensitivity,
-            boolean hapticFeedback
+            boolean hapticFeedback,
+            TrackballMode trackballMode,
+            float lookVerticalScale,
+            float thumbAngle,
+            CursorResponse cursorResponse,
+            boolean clickStabilization,
+            boolean snapToItemSlots,
+            CursorResponse lookResponse
     ) {
         this.virtualMouseEnabled = virtualMouseEnabled;
         this.virtualMouseSensitivity = virtualMouseSensitivity;
@@ -27,6 +44,13 @@ public class TouchpadSettings {
         this.lookEnabled = lookEnabled;
         this.lookSensitivity = lookSensitivity;
         this.hapticFeedback = hapticFeedback;
+        this.trackballMode = trackballMode;
+        this.lookVerticalScale = lookVerticalScale;
+        this.thumbAngle = thumbAngle;
+        this.cursorResponse = cursorResponse;
+        this.clickStabilization = clickStabilization;
+        this.snapToItemSlots = snapToItemSlots;
+        this.lookResponse = lookResponse;
     }
 
     public static TouchpadSettings fromDTO(TouchpadConfig dto) {
@@ -37,7 +61,14 @@ public class TouchpadSettings {
                 dto.scrollSensitivity(),
                 dto.lookEnabled(),
                 dto.lookSensitivity(),
-                dto.hapticFeedback()
+                dto.hapticFeedback(),
+                dto.trackballMode(),
+                dto.lookVerticalScale(),
+                dto.thumbAngle(),
+                dto.cursorResponse(),
+                dto.clickStabilization(),
+                dto.snapToItemSlots(),
+                dto.lookResponse()
         );
     }
 
@@ -49,7 +80,14 @@ public class TouchpadSettings {
                 scrollSensitivity,
                 lookEnabled,
                 lookSensitivity,
-                hapticFeedback
+                hapticFeedback,
+                trackballMode,
+                lookVerticalScale,
+                thumbAngle,
+                cursorResponse,
+                clickStabilization,
+                snapToItemSlots,
+                lookResponse
         );
     }
 }

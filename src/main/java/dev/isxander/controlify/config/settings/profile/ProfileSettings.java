@@ -13,6 +13,7 @@ public class ProfileSettings {
     public final GyroSettings gyro;
     public final BluetoothDeviceSettings bluetoothDevice;
     public final TouchpadSettings touchpad;
+    public final AimAssistSettings aimAssist;
 
     public ProfileSettings(
             GenericControllerSettings generic,
@@ -21,7 +22,8 @@ public class ProfileSettings {
             HDHapticSettings hdHaptic,
             GyroSettings gyro,
             BluetoothDeviceSettings bluetoothDevice,
-            TouchpadSettings touchpad
+            TouchpadSettings touchpad,
+            AimAssistSettings aimAssist
     ) {
         this.generic = generic;
         this.input = input;
@@ -30,6 +32,7 @@ public class ProfileSettings {
         this.gyro = gyro;
         this.bluetoothDevice = bluetoothDevice;
         this.touchpad = touchpad;
+        this.aimAssist = aimAssist;
     }
 
     public static ProfileSettings fromDTO(ProfileConfig dto) {
@@ -40,7 +43,8 @@ public class ProfileSettings {
                 HDHapticSettings.fromDTO(dto.hdHaptic()),
                 GyroSettings.fromDTO(dto.gyro()),
                 BluetoothDeviceSettings.fromDTO(dto.bluetoothDevice()),
-                TouchpadSettings.fromDTO(dto.touchpad())
+                TouchpadSettings.fromDTO(dto.touchpad()),
+                AimAssistSettings.fromDTO(dto.aimAssist())
         );
     }
 
@@ -52,7 +56,8 @@ public class ProfileSettings {
                 hdHaptic.toDTO(),
                 gyro.toDTO(),
                 bluetoothDevice.toDTO(),
-                touchpad.toDTO()
+                touchpad.toDTO(),
+                aimAssist.toDTO()
         );
     }
 

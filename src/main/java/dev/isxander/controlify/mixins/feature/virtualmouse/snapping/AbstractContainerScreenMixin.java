@@ -37,4 +37,12 @@ public abstract class AbstractContainerScreenMixin<T extends AbstractContainerMe
                 .map(slot -> new SnapPoint(new Vector2i(leftPos + slot.x + 8, topPos + slot.y + 8), 17))
                 .forEach(consumer);
     }
+
+    @Override
+    public void controlify$collectItemSlotPoints(Consumer<SnapPoint> consumer) {
+        getMenu().slots.stream()
+                .filter(net.minecraft.world.inventory.Slot::isActive)
+                .map(slot -> new SnapPoint(new Vector2i(leftPos + slot.x + 8, topPos + slot.y + 8), 9))
+                .forEach(consumer);
+    }
 }

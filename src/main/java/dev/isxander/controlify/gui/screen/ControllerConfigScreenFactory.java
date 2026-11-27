@@ -1,5 +1,8 @@
 package dev.isxander.controlify.gui.screen;
 
+import dev.isxander.controlify.controller.touchpad.CursorResponse;
+import dev.isxander.controlify.controller.touchpad.TrackballMode;
+import dev.isxander.controlify.ingame.aimassist.*;
 import dev.isxander.controlify.Controlify;
 import dev.isxander.controlify.api.guide.GuideVerbosity;
 import dev.isxander.controlify.bindings.BindContext;
@@ -10,6 +13,7 @@ import dev.isxander.controlify.bindings.input.EmptyInput;
 import dev.isxander.controlify.bindings.input.Input;
 import dev.isxander.controlify.config.settings.device.DeviceSettings;
 import dev.isxander.controlify.config.settings.profile.ProfileSettings;
+import dev.isxander.controlify.config.settings.profile.AimAssistSettings;
 import dev.isxander.controlify.config.settings.profile.GenericControllerSettings;
 import dev.isxander.controlify.config.settings.profile.InputSettings;
 import dev.isxander.controlify.controller.*;
@@ -389,7 +393,8 @@ public class ControllerConfigScreenFactory {
 
         makeVibrationGroup(settings, defaults, controller).ifPresent(builder::group);
         makeGyroGroup(settings, defaults, controller).ifPresent(builder::group);
-        makeTouchpadGroup(settings, defaults, controller).ifPresent(builder::group);
+        makeAimAssistGroup(settings, defaults).ifPresent(builder::group);
+        makeTouchpadGroups(settings, defaults, controller).forEach(builder::group);
         makeControllerMappingGroup(settings, defaults, controller).ifPresent(builder::group);
 
         return builder.build();
@@ -660,91 +665,251 @@ public class ControllerConfigScreenFactory {
         return Optional.of(gyroGroup.build());
     }
 
-    private Optional<OptionGroup> makeTouchpadGroup(
+    private Optional<OptionGroup> makeAimAssistGroup(ProfileSettings settings, ProfileSettings defaults) {
+        var group = OptionGroup.createBuilder()
+                .name(Component.translatable("controlify.gui.group.aim_assist"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.group.aim_assist.tooltip")));
+        var aa = settings.aimAssist;
+        var def = defaults.aimAssist;
+
+        // Presets are templates: choosing one fills in the values below; changing a value switches to Custom.
+        // Nothing is ever greyed out, and every row can be reset individually.
+        boolean[] applyingPreset = {false};
+        List<Option<AimAssistPreset>> presetHolder = new ArrayList<>(1);
+
+        Option<Float> slowdown = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_slowdown"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_slowdown.tooltip")))
+                .binding(def.slowdownStrength, () -> aa.slowdownStrength, v -> aa.slowdownStrength = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0f, 1f).step(0.05f).formatValue(percentOrOffFormatter))
+                .build();
+        Option<Float> tracking = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_tracking"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_tracking.tooltip")))
+                .binding(def.trackingStrength, () -> aa.trackingStrength, v -> aa.trackingStrength = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0f, 1f).step(0.05f).formatValue(percentOrOffFormatter))
+                .build();
+        Option<Float> melee = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_melee_range"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_melee_range.tooltip")))
+                .binding(def.meleeRange, () -> aa.meleeRange, v -> aa.meleeRange = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(3f, 12f).step(0.5f)
+                        .formatValue(v -> Component.translatable("controlify.gui.format.blocks", String.format("%.1f", v))))
+                .build();
+        Option<Float> ranged = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_ranged_range"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_ranged_range.tooltip")))
+                .binding(def.rangedRange, () -> aa.rangedRange, v -> aa.rangedRange = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(16f, 128f).step(4f)
+                        .formatValue(v -> Component.translatable("controlify.gui.format.blocks", String.format("%.0f", v))))
+                .build();
+        Option<AimAssistTargets> targets = Option.<AimAssistTargets>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_targets"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_targets.tooltip")))
+                .binding(def.targets, () -> aa.targets, v -> aa.targets = v)
+                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(AimAssistTargets.class))
+                .build();
+        Option<AimAssistContext> context = Option.<AimAssistContext>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_context"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_context.tooltip")))
+                .binding(def.context, () -> aa.context, v -> aa.context = v)
+                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(AimAssistContext.class))
+                .build();
+        Option<Boolean> gyro = Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_gyro"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_gyro.tooltip")))
+                .binding(def.applyToGyroAndTrackpad, () -> aa.applyToGyroAndTrackpad, v -> aa.applyToGyroAndTrackpad = v)
+                .controller(TickBoxControllerBuilder::create)
+                .build();
+
+        Runnable markCustomIfEdited = () -> {
+            if (applyingPreset[0] || presetHolder.isEmpty()) return;
+            Option<AimAssistPreset> presetOpt = presetHolder.get(0);
+            AimAssistSettings.Effective t = AimAssistSettings.template(presetOpt.pendingValue());
+            if (t != null && !t.matches(targets.pendingValue(), context.pendingValue(), slowdown.pendingValue(),
+                    tracking.pendingValue(), melee.pendingValue(), ranged.pendingValue(), gyro.pendingValue())) {
+                applyingPreset[0] = true;
+                presetOpt.requestSet(AimAssistPreset.CUSTOM);
+                applyingPreset[0] = false;
+            }
+        };
+        for (Option<?> o : List.<Option<?>>of(slowdown, tracking, melee, ranged, targets, context, gyro)) {
+            o.addEventListener((opt, event) -> {
+                if (event == OptionEventListener.Event.STATE_CHANGE) markCustomIfEdited.run();
+            });
+        }
+
+        Option<AimAssistPreset> preset = Option.<AimAssistPreset>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_preset"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_preset.tooltip")))
+                .binding(def.preset, () -> aa.preset, v -> aa.preset = v)
+                .controller(opt -> CyclingListControllerBuilder.create(opt)
+                        .values(AimAssistPreset.PRECISION, AimAssistPreset.STANDARD, AimAssistPreset.STRONG, AimAssistPreset.CUSTOM)
+                        .formatValue(NameableEnum::getDisplayName))
+                .available(aa.enabled)
+                .addListener((opt, event) -> {
+                    if (event != OptionEventListener.Event.STATE_CHANGE || applyingPreset[0]) return;
+                    AimAssistSettings.Effective t = AimAssistSettings.template(opt.pendingValue());
+                    if (t == null) return;
+                    applyingPreset[0] = true;
+                    slowdown.requestSet(t.slowdown());
+                    tracking.requestSet(t.tracking());
+                    melee.requestSet(t.meleeRange());
+                    ranged.requestSet(t.rangedRange());
+                    targets.requestSet(t.targets());
+                    context.requestSet(t.context());
+                    gyro.requestSet(t.applyToGyroAndTrackpad());
+                    applyingPreset[0] = false;
+                })
+                .build();
+        presetHolder.add(preset);
+
+        List<Option<?>> dependents = List.of(preset, slowdown, tracking, melee, ranged, targets, context, gyro);
+        for (Option<?> o : dependents) {
+            o.setAvailable(aa.enabled);
+        }
+        group.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.aim_assist_enabled"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.aim_assist_enabled.tooltip")))
+                .binding(def.enabled, () -> aa.enabled, v -> aa.enabled = v)
+                .controller(opt -> BooleanControllerBuilder.create(opt).onOffFormatter())
+                .addListener((opt, event) -> dependents.forEach(o -> o.setAvailable(opt.pendingValue())))
+                .build());
+        group.option(preset);
+        group.option(slowdown);
+        group.option(tracking);
+        group.option(melee);
+        group.option(ranged);
+        group.option(targets);
+        group.option(context);
+        group.option(gyro);
+        return Optional.of(group.build());
+    }
+
+    private List<OptionGroup> makeTouchpadGroups(
             ProfileSettings settings,
             ProfileSettings defaults,
             Optional<ControllerEntity> controller
     ) {
-        var tpGroup = OptionGroup.createBuilder()
-                .name(Component.translatable("controlify.gui.group.touchpad"))
-                .description(OptionDescription.of(Component.translatable("controlify.gui.group.touchpad.tooltip")));
-
-        if (controller.isPresent() && controller.get().touchpad().isEmpty()) {
-            tpGroup.collapsed(true);
-            tpGroup.option(LabelOption.create(notSupportedText(Component.translatable("controlify.gui.group.touchpad"))));
-        }
-
         var tp = settings.touchpad;
         var def = defaults.touchpad;
+        boolean unsupported = controller.isPresent() && controller.get().touchpad().isEmpty();
 
-        Option<Float> vmouseSensOpt = Option.<Float>createBuilder()
-                .name(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity"))
-                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity.tooltip")))
-                .binding(def.virtualMouseSensitivity, () -> tp.virtualMouseSensitivity, v -> tp.virtualMouseSensitivity = v)
-                .controller(opt -> FloatSliderControllerBuilder.create(opt)
-                        .range(0.2f, 3f)
-                        .step(0.05f)
-                        .formatValue(percentFormatter))
-                .available(tp.virtualMouseEnabled)
-                .build();
-
-        tpGroup.option(Option.<Boolean>createBuilder()
-                .name(Component.translatable("controlify.gui.touchpad_vmouse"))
-                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse.tooltip")))
-                .binding(def.virtualMouseEnabled, () -> tp.virtualMouseEnabled, v -> tp.virtualMouseEnabled = v)
-                .controller(TickBoxControllerBuilder::create)
-                .addListener((opt, event) -> vmouseSensOpt.setAvailable(opt.pendingValue()))
-                .build());
-        tpGroup.option(vmouseSensOpt);
-
-        Option<Float> scrollSensOpt = Option.<Float>createBuilder()
-                .name(Component.translatable("controlify.gui.touchpad_scroll_sensitivity"))
-                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll_sensitivity.tooltip")))
-                .binding(def.scrollSensitivity, () -> tp.scrollSensitivity, v -> tp.scrollSensitivity = v)
-                .controller(opt -> FloatSliderControllerBuilder.create(opt)
-                        .range(0.2f, 3f)
-                        .step(0.05f)
-                        .formatValue(percentFormatter))
-                .available(tp.scrollEnabled)
-                .build();
-
-        tpGroup.option(Option.<Boolean>createBuilder()
-                .name(Component.translatable("controlify.gui.touchpad_scroll"))
-                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll.tooltip")))
-                .binding(def.scrollEnabled, () -> tp.scrollEnabled, v -> tp.scrollEnabled = v)
-                .controller(TickBoxControllerBuilder::create)
-                .addListener((opt, event) -> scrollSensOpt.setAvailable(opt.pendingValue()))
-                .build());
-        tpGroup.option(scrollSensOpt);
-
-        Option<Float> lookSensOpt = Option.<Float>createBuilder()
+        // ---- Camera ----
+        var camera = OptionGroup.createBuilder()
+                .name(Component.translatable("controlify.gui.group.touchpad_camera"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.group.touchpad_camera.tooltip")));
+        if (unsupported) {
+            camera.collapsed(true);
+            camera.option(LabelOption.create(notSupportedText(Component.translatable("controlify.gui.group.touchpad"))));
+        }
+        Option<Float> lookSens = Option.<Float>createBuilder()
                 .name(Component.translatable("controlify.gui.touchpad_look_sensitivity"))
                 .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_look_sensitivity.tooltip")))
                 .binding(def.lookSensitivity, () -> tp.lookSensitivity, v -> tp.lookSensitivity = v)
-                .controller(opt -> FloatSliderControllerBuilder.create(opt)
-                        .range(0.2f, 3f)
-                        .step(0.05f)
-                        .formatValue(percentFormatter))
-                .available(tp.lookEnabled)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0.2f, 3f).step(0.05f).formatValue(percentFormatter))
                 .build();
-
-        tpGroup.option(Option.<Boolean>createBuilder()
+        Option<Float> vScale = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_vertical_scale"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vertical_scale.tooltip")))
+                .binding(def.lookVerticalScale, () -> tp.lookVerticalScale, v -> tp.lookVerticalScale = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0.2f, 1f).step(0.05f).formatValue(percentFormatter))
+                .build();
+        Option<CursorResponse> lookResponse = Option.<CursorResponse>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_look_response"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_look_response.tooltip")))
+                .binding(def.lookResponse, () -> tp.lookResponse, v -> tp.lookResponse = v)
+                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(CursorResponse.class))
+                .build();
+        Option<TrackballMode> throwMode = Option.<TrackballMode>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_trackball"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_trackball.tooltip")))
+                .binding(def.trackballMode, () -> tp.trackballMode, v -> tp.trackballMode = v)
+                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(TrackballMode.class))
+                .build();
+        List<Option<?>> cameraDeps = List.of(lookSens, vScale, lookResponse, throwMode);
+        camera.option(Option.<Boolean>createBuilder()
                 .name(Component.translatable("controlify.gui.touchpad_look"))
                 .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_look.tooltip")))
                 .binding(def.lookEnabled, () -> tp.lookEnabled, v -> tp.lookEnabled = v)
                 .controller(TickBoxControllerBuilder::create)
-                .addListener((opt, event) -> lookSensOpt.setAvailable(opt.pendingValue()))
+                .addListener((opt, event) -> cameraDeps.forEach(o -> o.setAvailable(opt.pendingValue())))
                 .build());
-        tpGroup.option(lookSensOpt);
+        cameraDeps.forEach(camera::option);
 
-        tpGroup.option(Option.<Boolean>createBuilder()
+        // ---- Cursor ----
+        var cursor = OptionGroup.createBuilder()
+                .name(Component.translatable("controlify.gui.group.touchpad_cursor"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.group.touchpad_cursor.tooltip")));
+        if (unsupported) cursor.collapsed(true);
+        Option<Float> cursorSens = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse_sensitivity.tooltip")))
+                .binding(def.virtualMouseSensitivity, () -> tp.virtualMouseSensitivity, v -> tp.virtualMouseSensitivity = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0.2f, 3f).step(0.05f).formatValue(percentFormatter))
+                .build();
+        Option<CursorResponse> cursorResponse = Option.<CursorResponse>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_cursor_response"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_cursor_response.tooltip")))
+                .binding(def.cursorResponse, () -> tp.cursorResponse, v -> tp.cursorResponse = v)
+                .controller(opt -> EnumControllerBuilder.create(opt).enumClass(CursorResponse.class))
+                .build();
+        Option<Boolean> slotHighlight = Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_snap_slots"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_snap_slots.tooltip")))
+                .binding(def.snapToItemSlots, () -> tp.snapToItemSlots, v -> tp.snapToItemSlots = v)
+                .controller(TickBoxControllerBuilder::create)
+                .build();
+        List<Option<?>> cursorDeps = List.of(cursorSens, cursorResponse, slotHighlight);
+        cursor.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_vmouse"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_vmouse.tooltip")))
+                .binding(def.virtualMouseEnabled, () -> tp.virtualMouseEnabled, v -> tp.virtualMouseEnabled = v)
+                .controller(TickBoxControllerBuilder::create)
+                .addListener((opt, event) -> cursorDeps.forEach(o -> o.setAvailable(opt.pendingValue())))
+                .build());
+        cursorDeps.forEach(cursor::option);
+
+        // ---- Shared ----
+        var shared = OptionGroup.createBuilder()
+                .name(Component.translatable("controlify.gui.group.touchpad_general"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.group.touchpad_general.tooltip")));
+        if (unsupported) shared.collapsed(true);
+        shared.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_click_stabilization"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_click_stabilization.tooltip")))
+                .binding(def.clickStabilization, () -> tp.clickStabilization, v -> tp.clickStabilization = v)
+                .controller(TickBoxControllerBuilder::create)
+                .build());
+        shared.option(Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_thumb_angle"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_thumb_angle.tooltip")))
+                .binding(def.thumbAngle, () -> tp.thumbAngle, v -> tp.thumbAngle = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(-30f, 30f).step(1f)
+                        .formatValue(v -> Component.literal(String.format("%.0f\u00B0", v))))
+                .build());
+        Option<Float> scrollSens = Option.<Float>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_scroll_sensitivity"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll_sensitivity.tooltip")))
+                .binding(def.scrollSensitivity, () -> tp.scrollSensitivity, v -> tp.scrollSensitivity = v)
+                .controller(opt -> FloatSliderControllerBuilder.create(opt).range(0.2f, 3f).step(0.05f).formatValue(percentFormatter))
+                .build();
+        shared.option(Option.<Boolean>createBuilder()
+                .name(Component.translatable("controlify.gui.touchpad_scroll"))
+                .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_scroll.tooltip")))
+                .binding(def.scrollEnabled, () -> tp.scrollEnabled, v -> tp.scrollEnabled = v)
+                .controller(TickBoxControllerBuilder::create)
+                .addListener((opt, event) -> scrollSens.setAvailable(opt.pendingValue()))
+                .build());
+        shared.option(scrollSens);
+        shared.option(Option.<Boolean>createBuilder()
                 .name(Component.translatable("controlify.gui.touchpad_haptics"))
                 .description(OptionDescription.of(Component.translatable("controlify.gui.touchpad_haptics.tooltip")))
                 .binding(def.hapticFeedback, () -> tp.hapticFeedback, v -> tp.hapticFeedback = v)
                 .controller(TickBoxControllerBuilder::create)
                 .build());
 
-        return Optional.of(tpGroup.build());
+        return List.of(camera.build(), cursor.build(), shared.build());
     }
 
     private Optional<ConfigCategory> makeBindsCategory(

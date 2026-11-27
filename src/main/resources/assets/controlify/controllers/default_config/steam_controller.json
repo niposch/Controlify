@@ -5,5 +5,8 @@
       "controlify:capsense/right_grip",
       "controlify:capsense/right_stick"
     ]
+  },
+  "touchpad": {
+    "thumb_angle": 12.0
   }
 }

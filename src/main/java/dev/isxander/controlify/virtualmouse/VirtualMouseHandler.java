@@ -13,6 +13,7 @@ import dev.isxander.controlify.controller.*;
 import dev.isxander.controlify.controller.input.GamepadInputs;
 import dev.isxander.controlify.controller.input.InputComponent;
 import dev.isxander.controlify.controller.touchpad.TouchpadComponent;
+import dev.isxander.controlify.controller.touchpad.CursorResponse;
 import dev.isxander.controlify.controller.touchpad.Touchpads;
 import dev.isxander.controlify.debug.DebugProperties;
 import dev.isxander.controlify.driver.steam.SteamHapticReports;
@@ -49,6 +50,31 @@ public class VirtualMouseHandler {
     private int activeTouchpadMouseButton = -1;
     private float vmouseTrackpadHapticAccum = 0f;
     private float scrollTrackpadHapticAccum = 0f;
+
+    // --- trackpad cursor ergonomics ---
+    private static final long HISTORY_NANOS = 400_000_000L;
+    /** Button edges are latched at 20 TPS, so look a little further back than the physical squish. */
+    private static final long SQUISH_WINDOW_NANOS = 120_000_000L;
+    private static final long REST_WINDOW_NANOS = 140_000_000L;
+    private static final double REST_MAX_PX = 2.5;
+    private static final double SQUISH_MAX_PX = 14.0;
+    private static final long PRESS_LOCK_NANOS = 120_000_000L;
+    private static final long RELEASE_LOCK_NANOS = 90_000_000L;
+    private final ArrayDeque<double[]> positionHistory = new ArrayDeque<>(); // {nanos, x, y}
+    private long stabilizeUntilNanos;
+    private double stabAccumX, stabAccumY;
+    private boolean padButtonHeld;
+    private boolean draggedDuringPress;
+    private final Vector2d cursorPending = new Vector2d();
+    private double smoothedPadSpeed;
+    private boolean cursorPadWasTouching;
+
+    // visual-only slot hover (cursor position itself is never changed)
+    private long lastRenderNanos;
+    private float hoverBlend;
+    private double hoverRectX = Double.NaN, hoverRectY = Double.NaN;
+    private int hoverSlotX, hoverSlotY;
+    private boolean hoveringSlot;
 
     private final Minecraft minecraft;
     private boolean virtualMouseEnabled;
@@ -160,6 +186,17 @@ public class VirtualMouseHandler {
                 }
             }
             activeTouchpadMouseButton = button;
+            draggedDuringPress = false;
+            if (controller.settings().touchpad.clickStabilization) {
+                // undo the thumb-squish drift that happened just before the click registered,
+                // but only if the cursor was resting there first (never when clicking mid-motion)
+                long now = System.nanoTime();
+                if (rewindSquishIfRested(now)) {
+                    stabilizeUntilNanos = now + PRESS_LOCK_NANOS;
+                    stabAccumX = stabAccumY = 0;
+                }
+            }
+            padButtonHeld = true;
             this.simulateMousePress(button, InputConstants.PRESS, 0);
             if (controller.settings().touchpad.hapticFeedback) {
                 byte side = hapticSide;
@@ -168,6 +205,14 @@ public class VirtualMouseHandler {
                 ));
             }
         } else if (!touchpadPressed && prevTouchpadPressed && activeTouchpadMouseButton != -1) {
+            if (controller.settings().touchpad.clickStabilization) {
+                long now = System.nanoTime();
+                if (!draggedDuringPress && rewindSquishIfRested(now)) {
+                    stabilizeUntilNanos = now + RELEASE_LOCK_NANOS;
+                    stabAccumX = stabAccumY = 0;
+                }
+            }
+            padButtonHeld = false;
             this.simulateMousePress(activeTouchpadMouseButton, InputConstants.RELEASE, 0);
             activeTouchpadMouseButton = -1;
         }
@@ -281,21 +326,86 @@ public class VirtualMouseHandler {
         }
     }
 
+    private void recordHistory(long now) {
+        positionHistory.addLast(new double[]{now, currentX, currentY});
+        while (!positionHistory.isEmpty() && now - (long) positionHistory.peekFirst()[0] > HISTORY_NANOS) {
+            positionHistory.removeFirst();
+        }
+    }
+
+    /**
+     * If the cursor was resting before the last ~120ms and then only crept a little (thumb squish while
+     * pressing the pad), put it back on the resting spot. Returns whether it was treated as a squish.
+     */
+    private boolean rewindSquishIfRested(long now) {
+        double[] squishStart = null;
+        double restMinX = Double.MAX_VALUE, restMaxX = -Double.MAX_VALUE;
+        double restMinY = Double.MAX_VALUE, restMaxY = -Double.MAX_VALUE;
+        int restSamples = 0;
+        for (double[] e : positionHistory) {
+            long age = now - (long) e[0];
+            if (age >= SQUISH_WINDOW_NANOS) {
+                squishStart = e; // newest sample older than the squish window
+                if (age <= SQUISH_WINDOW_NANOS + REST_WINDOW_NANOS) {
+                    restMinX = Math.min(restMinX, e[1]); restMaxX = Math.max(restMaxX, e[1]);
+                    restMinY = Math.min(restMinY, e[2]); restMaxY = Math.max(restMaxY, e[2]);
+                    restSamples++;
+                }
+            }
+        }
+        if (squishStart == null || restSamples < 2) return false;
+        if (Math.hypot(restMaxX - restMinX, restMaxY - restMinY) > REST_MAX_PX) return false; // was moving
+        double drift = Math.hypot(squishStart[1] - currentX, squishStart[2] - currentY);
+        if (drift > SQUISH_MAX_PX) return false; // a deliberate move, not a squish
+        if (drift > 0) {
+            moveCursorTo(squishStart[1], squishStart[2]);
+        }
+        return true;
+    }
+
+    private void moveCursorTo(double x, double y) {
+        //? if >=1.21.9 {
+        var windowHandle = minecraft.getWindow().handle();
+        //?} else {
+        /*var windowHandle = minecraft.getWindow().getWindow();
+         *///?}
+        currentX = targetX = x;
+        currentY = targetY = y;
+        ((MouseHandlerAccessor) minecraft.mouseHandler).invokeOnMove(windowHandle, currentX, currentY);
+    }
+
     private void updateCursorPerFrame(ControllerEntity controller, InputComponent input, float delta, long windowHandle) {
         Optional<TouchpadComponent> touchpad = controller.touchpad();
         TouchpadSettings tpSettings = controller.settings().touchpad;
+        long now = System.nanoTime();
+        recordHistory(now);
 
         Vector2f touchpadCursorDelta = new Vector2f();
+        boolean padTouching = false;
         if (tpSettings.virtualMouseEnabled && touchpad.isPresent()) {
             Touchpads.Touchpad[] pads = touchpad.get().touchpads();
             if (pads.length >= 2) {
                 // Dual-trackpad controllers (Steam Controller, Steam Deck): right trackpad moves cursor
                 touchpadCursorDelta = pads[1].framePrimaryDelta();
+                padTouching = !pads[1].liveFingersNow().isEmpty();
             } else if (pads.length == 1 && pads[0].liveFingersNow().size() == 1) {
                 // Single-trackpad controllers (DualSense, DS4): single-finger swipe moves cursor
                 touchpadCursorDelta = pads[0].framePrimaryDelta();
+                padTouching = true;
             }
         }
+
+        if (!padTouching && cursorPadWasTouching) {
+            // flush the smoother so the cursor ends exactly where the thumb left it
+            if (cursorPending.x != 0 || cursorPending.y != 0) {
+                moveCursorTo(
+                        Mth.clamp(currentX + cursorPending.x, 0, minecraft.getWindow().getWidth()),
+                        Mth.clamp(currentY + cursorPending.y, 0, minecraft.getWindow().getHeight()));
+                cursorPending.set(0);
+            }
+            smoothedPadSpeed = 0;
+        }
+        cursorPadWasTouching = padTouching;
 
         InputBinding moveRight = ControlifyBindings.VMOUSE_MOVE_RIGHT.on(controller);
         InputBinding moveLeft = ControlifyBindings.VMOUSE_MOVE_LEFT.on(controller);
@@ -310,7 +420,8 @@ public class VirtualMouseHandler {
         );
 
         boolean stickActive = impulse.x != 0.0 || impulse.y != 0.0;
-        boolean touchpadActive = touchpadCursorDelta.x != 0f || touchpadCursorDelta.y != 0f;
+        boolean touchpadActive = touchpadCursorDelta.x != 0f || touchpadCursorDelta.y != 0f
+                || cursorPending.lengthSquared() > 1e-6;
 
         // If the stick was just released (and not moving via trackpad), snap immediately to nearest point
         if (!stickActive && !touchpadActive) {
@@ -342,15 +453,48 @@ public class VirtualMouseHandler {
             }
         }
 
-        // Apply 1:1 aspect-preserving trackpad displacement directly (not velocity-scaled)
         if (touchpadActive) {
+            // ergonomic thumb-arc compensation so sideways swipes travel straight along inventory rows
+            float angle = tpSettings.thumbAngle * Mth.DEG_TO_RAD;
+            float cos = Mth.cos(angle), sin = Mth.sin(angle);
+            float dx = touchpadCursorDelta.x * cos - touchpadCursorDelta.y * sin;
+            float dy = touchpadCursorDelta.x * sin + touchpadCursorDelta.y * cos;
+
+            // precision curve: gentle, speed-smoothed gain so the same thumb motion always lands the same way.
+            // Slow deliberate motion is scaled down a bit, fast swipes a bit up.
+            float seconds = Math.max(delta, 0.01f) / 20f;
+            double instSpeed = Math.hypot(dx, dy) / seconds; // pad widths per second
+            smoothedPadSpeed += (instSpeed - smoothedPadSpeed) * (1.0 - Math.exp(-seconds / CursorResponse.SPEED_SMOOTHING_SECONDS));
+            float gain = (float) tpSettings.cursorResponse.gain(smoothedPadSpeed);
+
             float padScale = Math.max(minecraft.getWindow().getWidth(), minecraft.getWindow().getHeight())
-                    * 0.85f * sensitivity * tpSettings.virtualMouseSensitivity;
-            moveX += touchpadCursorDelta.x * padScale;
-            moveY += touchpadCursorDelta.y * padScale;
+                    * 0.7f * sensitivity * tpSettings.virtualMouseSensitivity * gain;
+            // light frame smoothing (preserves total displacement) to remove report/frame-rate stutter
+            cursorPending.add(dx * padScale, dy * padScale);
+            double alpha = 1.0 - Math.exp(-seconds / 0.010);
+            double padMoveX = cursorPending.x * alpha;
+            double padMoveY = cursorPending.y * alpha;
+            cursorPending.sub(padMoveX, padMoveY);
+
+            // anti click-nudge: hold the cursor still around click press/release, unless a real drag starts
+            if (tpSettings.clickStabilization && now < stabilizeUntilNanos) {
+                stabAccumX += padMoveX;
+                stabAccumY += padMoveY;
+                if (Math.hypot(stabAccumX, stabAccumY) > SQUISH_MAX_PX) {
+                    padMoveX = stabAccumX;
+                    padMoveY = stabAccumY;
+                    stabilizeUntilNanos = 0;
+                    if (padButtonHeld) draggedDuringPress = true;
+                } else {
+                    padMoveX = 0;
+                    padMoveY = 0;
+                }
+            }
+            moveX += padMoveX;
+            moveY += padMoveY;
 
             if (tpSettings.hapticFeedback) {
-                vmouseTrackpadHapticAccum += (float) Math.hypot(touchpadCursorDelta.x, touchpadCursorDelta.y);
+                vmouseTrackpadHapticAccum += (float) Math.hypot(dx, dy);
                 if (vmouseTrackpadHapticAccum >= 0.08f) {
                     vmouseTrackpadHapticAccum %= 0.08f;
                     controller.steamHaptics().ifPresent(h -> h.playTrackpadTick(
@@ -550,13 +694,87 @@ public class VirtualMouseHandler {
         var scaledX = currentX * (double)this.minecraft.getWindow().getGuiScaledWidth() / (double)this.minecraft.getWindow().getScreenWidth();
         var scaledY = currentY * (double)this.minecraft.getWindow().getGuiScaledHeight() / (double)this.minecraft.getWindow().getScreenHeight();
 
+        float cursorScale = 0.5f;
+        double drawX = scaledX, drawY = scaledY;
+        Optional<ControllerEntity> renderController = Controlify.instance().getCurrentController();
+        if (renderController.isPresent() && renderController.get().settings().touchpad.snapToItemSlots) {
+            updateSlotHover(scaledX, scaledY);
+            if (hoverBlend > 0.001f && !Double.isNaN(hoverRectX)) {
+                // Android-style hover: the pointer visually leans into the slot and a highlight fades in.
+                // Purely cosmetic - the real cursor stays exactly where the thumb put it.
+                float e = hoverBlend * hoverBlend * (3f - 2f * hoverBlend);
+                drawX = Mth.lerp(e * 0.35, scaledX, hoverRectX);
+                drawY = Mth.lerp(e * 0.35, scaledY, hoverRectY);
+                cursorScale = Mth.lerp(e, 0.5f, 0.38f);
+                renderSlotHighlight(graphics, hoverRectX, hoverRectY, e);
+            }
+        }
+
         var pose = CGuiPose.ofPush(graphics);
-        pose.translate((float) scaledX, (float) scaledY);
+        pose.translate((float) drawX, (float) drawY);
         pose.nextLayer(1000f);
-        pose.scale(0.5f, 0.5f);
+        pose.scale(cursorScale, cursorScale);
 
         Blit.tex(graphics, CURSOR_TEXTURE, -16, -16, 0, 0, 32, 32, 32, 32);
 
+        pose.pop();
+    }
+
+    private void updateSlotHover(double guiX, double guiY) {
+        long now = System.nanoTime();
+        float dt = lastRenderNanos == 0 ? 0f : Math.min((now - lastRenderNanos) / 1e9f, 0.1f);
+        lastRenderNanos = now;
+
+        SnapPoint hovered = null;
+        if (minecraft.screen instanceof ISnapBehaviour snap) {
+            List<SnapPoint> slots = new ArrayList<>();
+            snap.controlify$collectItemSlotPoints(slots::add);
+            for (SnapPoint slot : slots) {
+                if (Math.abs(guiX - slot.position().x()) <= slot.range()
+                        && Math.abs(guiY - slot.position().y()) <= slot.range()) {
+                    hovered = slot;
+                    break;
+                }
+            }
+        }
+
+        hoveringSlot = hovered != null;
+        if (hovered != null) {
+            hoverSlotX = hovered.position().x();
+            hoverSlotY = hovered.position().y();
+            if (Double.isNaN(hoverRectX) || hoverBlend < 0.01f) {
+                hoverRectX = hoverSlotX;
+                hoverRectY = hoverSlotY;
+            }
+        }
+        // ~90ms fade in, ~70ms fade out; the highlight glides between neighbouring slots
+        float target = hoveringSlot ? 1f : 0f;
+        float rate = hoveringSlot ? 11f : 14f;
+        hoverBlend += (target - hoverBlend) * (1f - (float) Math.exp(-rate * dt));
+        if (!Double.isNaN(hoverRectX) && hoveringSlot) {
+            double follow = 1.0 - Math.exp(-28.0 * dt);
+            hoverRectX += (hoverSlotX - hoverRectX) * follow;
+            hoverRectY += (hoverSlotY - hoverRectY) * follow;
+        }
+        if (!hoveringSlot && hoverBlend < 0.01f) {
+            hoverRectX = hoverRectY = Double.NaN;
+        }
+    }
+
+    private static void renderSlotHighlight(GuiGraphics graphics, double cx, double cy, float strength) {
+        int alphaFill = (int) (strength * 0x30) & 0xFF;
+        int alphaEdge = (int) (strength * 0xB0) & 0xFF;
+        int fill = (alphaFill << 24) | 0xFFFFFF;
+        int edge = (alphaEdge << 24) | 0xFFFFFF;
+        var pose = CGuiPose.ofPush(graphics);
+        pose.translate((float) cx, (float) cy);
+        pose.nextLayer(999f);
+        // frame hugging the 16x16 item
+        graphics.fill(-8, -8, 8, 8, fill);
+        graphics.fill(-8, -9, 8, -8, edge);
+        graphics.fill(-8, 8, 8, 9, edge);
+        graphics.fill(-9, -8, -8, 8, edge);
+        graphics.fill(8, -8, 9, 8, edge);
         pose.pop();
     }
 
@@ -604,6 +822,11 @@ public class VirtualMouseHandler {
         }
         vmouseTrackpadHapticAccum = 0f;
         scrollTrackpadHapticAccum = 0f;
+        padButtonHeld = false;
+        stabilizeUntilNanos = 0;
+        cursorPending.set(0);
+        hoverBlend = 0f;
+        hoverRectX = hoverRectY = Double.NaN;
         hadStickImpulse = false;
         preventScrollThisTick = false;
 
