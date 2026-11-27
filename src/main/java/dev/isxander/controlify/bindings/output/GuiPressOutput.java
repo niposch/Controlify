@@ -14,6 +14,9 @@ public class GuiPressOutput implements DigitalOutput {
 
     @Override
     public boolean get() {
+        if (stateAccess.isSuppressed())
+            return false;
+
         return pressState == PressState.JUST_RELEASED;
     }
 
@@ -41,9 +44,6 @@ public class GuiPressOutput implements DigitalOutput {
                 pressState = PressState.OFF;
             }
         }
-
-        if (stateAccess.isSuppressed())
-            pressState = PressState.OFF;
     }
 
     public void onNavigate() {
