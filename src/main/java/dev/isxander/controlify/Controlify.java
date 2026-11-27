@@ -287,7 +287,10 @@ public class Controlify implements ControlifyApi {
         }
 
         // register events
-        PlatformClientUtil.registerClientStopping(client -> this.controllerHIDService().stop());
+        PlatformClientUtil.registerClientStopping(client -> {
+            this.controllerHIDService().stop();
+            SteamHelper.shutdownSteam();
+        });
 
         if (this.config().getSettings().globalSettings().useEnhancedSteamDeckDriver) {
             doSteamDeckChecks();

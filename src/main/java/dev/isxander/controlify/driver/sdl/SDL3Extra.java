@@ -43,6 +43,7 @@ public final class SDL3Extra {
     private static @Nullable Function fnRumbleGamepad;
     private static @Nullable Function fnRumbleGamepadTriggers;
     private static @Nullable Function fnGetGamepadTouchpadFinger;
+    private static @Nullable Function fnGetGamepadSteamHandle;
 
     private SDL3Extra() {
     }
@@ -67,6 +68,7 @@ public final class SDL3Extra {
             fnRumbleGamepad = findFunction(lib, "SDL_RumbleGamepad");
             fnRumbleGamepadTriggers = findFunction(lib, "SDL_RumbleGamepadTriggers");
             fnGetGamepadTouchpadFinger = findFunction(lib, "SDL_GetGamepadTouchpadFinger");
+            fnGetGamepadSteamHandle = findFunction(lib, "SDL_GetGamepadSteamHandle");
         } catch (Throwable t) {
             LOGGER.warn("Failed to resolve extra SDL3 functions from {}", loadedLibraryPath, t);
         }
@@ -166,5 +168,17 @@ public final class SDL3Extra {
                 new Object[]{ gamepad.getPointer(), touchpad, finger, down, x, y, pressure }
         );
         return result != 0;
+    }
+
+    /**
+     * Returns the Steam Input handle for an opened gamepad if it is a Steam Virtual Gamepad
+     * (or {@code 0L} for normal physical controllers).
+     */
+    public static long SDL_GetGamepadSteamHandle(SDL_Gamepad gamepad) {
+        ensureInitialized();
+        if (fnGetGamepadSteamHandle == null || gamepad == null) {
+            return 0L;
+        }
+        return (long) fnGetGamepadSteamHandle.invoke(Long.class, new Object[]{ gamepad.getPointer() });
     }
 }

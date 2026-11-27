@@ -11,6 +11,8 @@ import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.debug.DebugProperties;
 import dev.isxander.controlify.driver.CompoundDriver;
 import dev.isxander.controlify.driver.Driver;
+import dev.isxander.controlify.driver.sdl.DecodedGUID;
+import dev.isxander.controlify.driver.sdl.SDL3Extra;
 import dev.isxander.controlify.driver.sdl.SDL3GamepadDriver;
 import dev.isxander.controlify.driver.sdl.SDL3JoystickDriver;
 import dev.isxander.controlify.driver.sdl.SDLNativesLoader;
@@ -55,6 +57,9 @@ public class SDLControllerManager extends AbstractControllerManager {
     private final EventFilter eventFilter;
 
     private boolean steamDeckConsumed = false;
+    private final Map<String, SDLDeviceMeta> deviceMetaByUid = new HashMap<>();
+
+    private record SDLDeviceMeta(int vid, int pid, boolean nativeHidapi, boolean steamVirtualGamepad) {}
 
     public SDLControllerManager(ControlifyLogger logger) {
         super(logger);
@@ -134,6 +139,12 @@ public class SDLControllerManager extends AbstractControllerManager {
         boolean isGamepad = isControllerGamepad(ucid) && !DebugProperties.FORCE_JOYSTICK;
         controllerLogger.debugLog("Controller is gamepad: {}", isGamepad);
 
+        int vid = SDL_GetJoystickVendorForID(jid) & 0xFFFF;
+        int pid = SDL_GetJoystickProductForID(jid) & 0xFFFF;
+        DecodedGUID decodedGuid = DecodedGUID.fromGUID(SDL_GetJoystickGUIDForID(jid));
+        boolean nativeHidapi = decodedGuid.driverSignature() != null && decodedGuid.driverSignature() == (byte) 'h';
+        boolean steamVirtualGamepad = (vid == 0x28DE && pid == 0x11FF);
+
         List<Driver> drivers = new ArrayList<>();
         if ((SteamDeckUtil.DECK_MODE.isGamingMode() || DebugProperties.STEAM_DECK_CUSTOM_CEF_URL != null)
             && !steamDeckConsumed
@@ -148,12 +159,40 @@ public class SDLControllerManager extends AbstractControllerManager {
             }
         }
 
+        SDL_Gamepad openedGamepad = null;
+        SDL_Joystick openedJoystick = null;
         if (isGamepad) {
-            SDL_Gamepad ptrGamepad = SDLUtil.openGamepad(jid);
-            drivers.add(new SDL3GamepadDriver(ptrGamepad, jid, hidInfo.type(), controllerLogger));
+            openedGamepad = SDLUtil.openGamepad(jid);
+            long steamHandle = SDL3Extra.SDL_GetGamepadSteamHandle(openedGamepad);
+            if (steamHandle != 0L) {
+                steamVirtualGamepad = true;
+                controllerLogger.debugLog("Controller is a Steam Virtual Gamepad (steamHandle=0x{})", Long.toHexString(steamHandle));
+            }
         } else {
-            SDL_Joystick ptrJoystick = SDLUtil.openJoystick(jid);
-            drivers.add(new SDL3JoystickDriver(ptrJoystick, jid, hidInfo.type(), controllerLogger));
+            openedJoystick = SDLUtil.openJoystick(jid);
+        }
+
+        // Deduplicate Steam Virtual Gamepads when the same physical controller is already open
+        // natively via HIDAPI (e.g. Steam Controller 2026 launched through Steam with Steam Input
+        // active), while keeping Steam Virtual Gamepads for controllers without a native HIDAPI
+        // counterpart (e.g. Xbox 360 / XInput controllers wrapped by Steam Input).
+        if (steamVirtualGamepad && shouldSuppressSteamVirtualDuplicate(vid, pid)) {
+            controllerLogger.log(
+                    "Skipping redundant Steam Virtual Gamepad #{} (VID=0x{}, PID=0x{}) because native HIDAPI device is already active",
+                    jid.intValue(), Integer.toHexString(vid), Integer.toHexString(pid)
+            );
+            if (openedGamepad != null) SDL_CloseGamepad(openedGamepad);
+            if (openedJoystick != null) SDL_CloseJoystick(openedJoystick);
+            return Optional.empty();
+        }
+        if (nativeHidapi) {
+            removeSupersededSteamVirtualGamepad(vid, pid, controllerLogger);
+        }
+
+        if (openedGamepad != null) {
+            drivers.add(new SDL3GamepadDriver(openedGamepad, jid, hidInfo.type(), controllerLogger));
+        } else {
+            drivers.add(new SDL3JoystickDriver(openedJoystick, jid, hidInfo.type(), controllerLogger));
         }
 
         controllerLogger.debugLog("Drivers: {}", drivers.stream().map(driver -> driver.getClass().getSimpleName()).collect(Collectors.joining(", ")));
@@ -172,7 +211,65 @@ public class SDLControllerManager extends AbstractControllerManager {
         controllerLogger.debugLog("Unique Controller ID: {}", info.ucid());
 
         this.addController(ucid, controller);
+        this.deviceMetaByUid.put(controller.uid(), new SDLDeviceMeta(vid, pid, nativeHidapi, steamVirtualGamepad));
         return Optional.of(controller);
+    }
+
+    @Override
+    public void closeController(String uid) {
+        this.deviceMetaByUid.remove(uid);
+        super.closeController(uid);
+    }
+
+    private boolean shouldSuppressSteamVirtualDuplicate(int vid, int pid) {
+        if (vid == 0) return false;
+        long matchingNativeHidapi = 0;
+        long matchingSteamVirtual = 0;
+        for (SDLDeviceMeta meta : deviceMetaByUid.values()) {
+            if (!samePhysicalControllerFamily(meta.vid(), meta.pid(), vid, pid)) continue;
+            if (meta.nativeHidapi()) matchingNativeHidapi++;
+            if (meta.steamVirtualGamepad()) matchingSteamVirtual++;
+        }
+        return matchingNativeHidapi > matchingSteamVirtual;
+    }
+
+    private void removeSupersededSteamVirtualGamepad(int vid, int pid, ControlifyLogger controllerLogger) {
+        if (vid == 0) return;
+        ControllerEntity toRemove = null;
+        for (Map.Entry<String, SDLDeviceMeta> entry : deviceMetaByUid.entrySet()) {
+            SDLDeviceMeta meta = entry.getValue();
+            if (meta.steamVirtualGamepad() && samePhysicalControllerFamily(meta.vid(), meta.pid(), vid, pid)) {
+                toRemove = controllersByUid.get(entry.getKey());
+                if (toRemove != null) break;
+            }
+        }
+        if (toRemove != null) {
+            controllerLogger.log(
+                    "Replacing Steam Virtual Gamepad '{}' with native HIDAPI controller (VID=0x{}, PID=0x{})",
+                    toRemove.name(), Integer.toHexString(vid), Integer.toHexString(pid)
+            );
+            onControllerRemoved(toRemove);
+        }
+    }
+
+    private static boolean samePhysicalControllerFamily(int vidA, int pidA, int vidB, int pidB) {
+        if (vidA == 0 || vidB == 0 || vidA != vidB) return false;
+        if (pidA != 0 && pidA == pidB) return true;
+        if (vidA == 0x28DE) {
+            // Steam's virtualgamepadinfo.txt reports Triton as 0x1302 (USB) even when the
+            // native HIDAPI dongle exposes 0x1304 (or 0x1303/0x1305); treat them as one family.
+            if (isSteamTritonPid(pidA) && isSteamTritonPid(pidB)) return true;
+            if (isSteamControllerV1Pid(pidA) && isSteamControllerV1Pid(pidB)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isSteamTritonPid(int pid) {
+        return pid == 0x1302 || pid == 0x1303 || pid == 0x1304 || pid == 0x1305;
+    }
+
+    private static boolean isSteamControllerV1Pid(int pid) {
+        return pid == 0x1102 || pid == 0x1142;
     }
 
     @Override

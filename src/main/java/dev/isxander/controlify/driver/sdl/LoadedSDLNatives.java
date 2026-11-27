@@ -37,10 +37,13 @@ public class LoadedSDLNatives {
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         SDL_SetHint(SDL_HINT_JOYSTICK_LINUX_DEADZONES, "1");
 
-        // Steam sets these if the game is launched via the client so the game sees Steam Input
-        // instead of the raw device. Override them so SDL opens Steam hardware natively.
+        // Steam sets SDL_GAMECONTROLLER_IGNORE_DEVICES when launched via the Steam client so
+        // games read Steam Input instead of raw HID hardware. Override it so SDL opens Steam
+        // Controllers and other HIDAPI devices natively (touchpads, gyro, CapSense, HD haptics).
+        // Keep SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD intact so Xbox/generic controllers
+        // wrapped by Steam Input when launched through Steam still appear; SDLControllerManager
+        // deduplicates any Steam Virtual Gamepad whose physical controller is open via HIDAPI.
         SDL3Extra.SDL_SetHintWithPriority(SDL3Extra.SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, "", SDL3Extra.SDL_HINT_OVERRIDE);
-        SDL3Extra.SDL_unsetenv_unsafe("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD");
 
         SdlVersionRecord nativesVersion = SdlVersionRecord.fromPacked(SDL_GetVersion());
         SdlVersionRecord javaVersion = SDL_GetJavaBindingsVersion();
