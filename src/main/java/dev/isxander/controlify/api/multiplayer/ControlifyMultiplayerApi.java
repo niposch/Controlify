@@ -1,0 +1,116 @@
+package dev.isxander.controlify.api.multiplayer;
+
+import dev.isxander.controlify.Controlify;
+import dev.isxander.controlify.controller.ControllerEntity;
+import net.minecraft.client.gui.GuiGraphics;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Multi-player / split-screen integration API for Controlify.
+ * Allows local co-op mods (such as Tandem Craft) to claim individual physical controllers,
+ * prevent unclaimed controllers from stealing Player 1's active controller, and isolate
+ * per-player input handlers, virtual cursors, button guides, and keyboard overlays.
+ */
+public interface ControlifyMultiplayerApi {
+    /**
+     * When enabled, Controlify suppresses automatic controller switching from unclaimed
+     * controllers and allows external orchestration of secondary player sessions.
+     */
+    boolean isMultiplayerMode();
+
+    void setMultiplayerMode(boolean enabled);
+
+    /**
+     * All currently connected controllers discovered by Controlify's ControllerManager.
+     */
+    @NotNull List<ControllerEntity> getConnectedControllers();
+
+    /**
+     * Connected controllers not currently claimed by any owner ID.
+     */
+    @NotNull List<ControllerEntity> getUnclaimedControllers();
+
+    /**
+     * Claims a controller UID for a specific owner (e.g. a split-screen player slot ID).
+     *
+     * @return true if newly claimed or already owned by {@code ownerId}; false if owned by someone else.
+     */
+    boolean claimController(@NotNull String controllerUid, @NotNull String ownerId);
+
+    void releaseController(@NotNull String controllerUid);
+
+    void releaseAllControllers(@NotNull String ownerId);
+
+    @NotNull Optional<String> getControllerOwner(@NotNull String controllerUid);
+
+    boolean isControllerClaimed(@NotNull String controllerUid);
+
+    /**
+     * Creates a new isolated player session for split-screen use.
+     */
+    @NotNull ControlifyPlayerSession createSession(
+            @NotNull String sessionId,
+            @Nullable ControllerEntity controller,
+            boolean allowKeyboardFallback
+    );
+
+    /**
+     * Pushes a player session onto Controlify's active state stack so that
+     * {@link Controlify#getCurrentController()}, {@link Controlify#inGameInputHandler()},
+     * {@link Controlify#virtualMouseHandler()}, etc. resolve to {@code session} until closed.
+     */
+    @NotNull SessionScope pushSession(@NotNull ControlifyPlayerSession session);
+
+    /**
+     * Ticks a player session against the currently active {@code Minecraft.getInstance()}
+     * player and screen context. Callers should enter their Minecraft player context first.
+     */
+    void tickSession(@NotNull ControlifyPlayerSession session, boolean outOfFocus);
+
+    /**
+     * Renders the virtual mouse, keyboard overlay, and screen processor overlay for a session
+     * on the currently active screen.
+     */
+    void renderSessionScreenOverlay(
+            @NotNull ControlifyPlayerSession session,
+            @NotNull GuiGraphics graphics,
+            int mouseX,
+            int mouseY,
+            float partialTick
+    );
+
+    /**
+     * Renders the in-game button guide for a session on the currently active HUD.
+     */
+    void renderSessionHudGuide(
+            @NotNull ControlifyPlayerSession session,
+            @NotNull GuiGraphics graphics,
+            float partialTick
+    );
+
+    /**
+     * Returns true if the given controller just pressed its Pause/Start button on this tick.
+     * Useful for drop-in split-screen join triggers.
+     */
+    boolean isDropInButtonJustPressed(@NotNull ControllerEntity controller);
+
+    /**
+     * Whether the currently active session allows keyboard input to be combined with
+     * controller movement (false for controller-only secondary split-screen players).
+     */
+    boolean isKeyboardFallbackAllowed();
+
+    static @NotNull ControlifyMultiplayerApi get() {
+        return Controlify.instance().multiplayer();
+    }
+
+    @FunctionalInterface
+    interface SessionScope extends AutoCloseable {
+        @Override
+        void close();
+    }
+}

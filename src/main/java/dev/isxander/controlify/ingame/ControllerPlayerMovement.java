@@ -140,10 +140,15 @@ public class ControllerPlayerMovement extends /*? if >=1.21.2 {*/ ClientInput /*
             return;
 
         if (shouldBeControllerInput()) {
-            player.input = new DualInput(
-                    new KeyboardInput(Minecraft.getInstance().options),
-                    new ControllerPlayerMovement(Controlify.instance().getCurrentController().get(), player)
-            );
+            ControllerEntity controller = Controlify.instance().getCurrentController().get();
+            if (Controlify.instance().multiplayer().isKeyboardFallbackAllowed()) {
+                player.input = new DualInput(
+                        new KeyboardInput(Minecraft.getInstance().options),
+                        new ControllerPlayerMovement(controller, player)
+                );
+            } else {
+                player.input = new ControllerPlayerMovement(controller, player);
+            }
         } else if (!(player.input instanceof KeyboardInput)) {
             player.input = new KeyboardInput(Minecraft.getInstance().options);
         }
@@ -153,8 +158,13 @@ public class ControllerPlayerMovement extends /*? if >=1.21.2 {*/ ClientInput /*
         if (player == null)
             return;
 
-        if (shouldBeControllerInput() && player.input.getClass() == KeyboardInput.class) {
-            updatePlayerInput(player);
+        if (shouldBeControllerInput()) {
+            boolean allowKeyboard = Controlify.instance().multiplayer().isKeyboardFallbackAllowed();
+            if (player.input.getClass() == KeyboardInput.class
+                    || (!allowKeyboard && player.input instanceof DualInput)
+                    || (allowKeyboard && player.input instanceof ControllerPlayerMovement)) {
+                updatePlayerInput(player);
+            }
         }
     }
 

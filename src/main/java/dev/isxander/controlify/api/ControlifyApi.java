@@ -2,6 +2,7 @@ package dev.isxander.controlify.api;
 
 import dev.isxander.controlify.Controlify;
 import dev.isxander.controlify.InputMode;
+import dev.isxander.controlify.api.multiplayer.ControlifyMultiplayerApi;
 import dev.isxander.controlify.controller.ControllerEntity;
 import dev.isxander.controlify.rumble.RumbleEffect;
 import dev.isxander.controlify.rumble.RumbleSource;
@@ -37,6 +38,11 @@ public interface ControlifyApi {
                 .flatMap(ControllerEntity::rumble)
                 .ifPresent(r -> r.rumbleManager().play(rumbleSource, rumbleEffect));
     }
+
+    /**
+     * Multi-player / split-screen session management API.
+     */
+    @NotNull ControlifyMultiplayerApi multiplayer();
 
     static ControlifyApi get() {
         return Controlify.instance();

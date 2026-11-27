@@ -6,6 +6,9 @@ import dev.isxander.controlify.api.bind.ControlifyBindApi;
 import dev.isxander.controlify.api.entrypoint.InitContext;
 import dev.isxander.controlify.api.entrypoint.PreInitContext;
 import dev.isxander.controlify.api.guide.*;
+import dev.isxander.controlify.api.multiplayer.ControlifyMultiplayerApi;
+import dev.isxander.controlify.api.multiplayer.ControlifyMultiplayerImpl;
+import dev.isxander.controlify.api.multiplayer.ControlifyPlayerSession;
 import dev.isxander.controlify.bindings.BindContext;
 import dev.isxander.controlify.bindings.ControlifyBindApiImpl;
 import dev.isxander.controlify.bindings.ControlifyBindings;
@@ -80,7 +83,9 @@ public class Controlify implements ControlifyApi {
     private @Nullable InGameInputHandler inGameInputHandler;
     public @Nullable InGameButtonGuide inGameButtonGuide;
     private VirtualMouseHandler virtualMouseHandler;
-    private final KeyboardOverlayManager keyboardOverlay = new KeyboardOverlayManager();
+    private KeyboardOverlayManager keyboardOverlay = new KeyboardOverlayManager();
+    private boolean activeAllowKeyboardFallback = true;
+    private final ControlifyMultiplayerImpl multiplayer = new ControlifyMultiplayerImpl(this);
 
     // Asset reloaders / managers
     private InputFontMapper inputFontMapper;
@@ -476,20 +481,24 @@ public class Controlify implements ControlifyApi {
         LowBatteryNotifier.tick();
 
         getCurrentController().ifPresent(currentController -> {
-            wrapControllerError(
-                    () -> tickActiveController(currentController, outOfFocus),
-                    "Ticking current controller",
-                    currentController
-            );
+            if (!multiplayer.isMultiplayerMode() || !multiplayer.isControllerClaimed(currentController.uid())) {
+                wrapControllerError(
+                        () -> tickActiveController(currentController, outOfFocus),
+                        "Ticking current controller",
+                        currentController
+                );
+            }
         });
-        for (ControllerEntity controller : controllerManager.getConnectedControllers()) {
-            if (controller.equals(getCurrentController().orElse(null))) continue;
+        if (!multiplayer.isMultiplayerMode()) {
+            for (ControllerEntity controller : controllerManager.getConnectedControllers()) {
+                if (controller.equals(getCurrentController().orElse(null))) continue;
 
-            wrapControllerError(
-                    () -> tickInactiveController(controller),
-                    "Ticking inactive controller",
-                    controller
-            );
+                wrapControllerError(
+                        () -> tickInactiveController(controller),
+                        "Ticking inactive controller",
+                        controller
+                );
+            }
         }
     }
 
@@ -769,6 +778,55 @@ public class Controlify implements ControlifyApi {
             );
             config().saveSafely();
         }
+    }
+
+    public void tickSessionController(ControllerEntity controller, boolean outOfFocus) {
+        wrapControllerError(
+                () -> tickActiveController(controller, outOfFocus),
+                "Ticking multiplayer session controller",
+                controller
+        );
+    }
+
+    public ControlifyMultiplayerImpl.SessionSnapshot captureMultiplayerSnapshot() {
+        return new ControlifyMultiplayerImpl.SessionSnapshot(
+                this.currentController,
+                this.currentInputMode,
+                this.inGameInputHandler,
+                this.inGameButtonGuide,
+                this.virtualMouseHandler,
+                this.keyboardOverlay,
+                this.activeAllowKeyboardFallback
+        );
+    }
+
+    public void applyMultiplayerSession(ControlifyPlayerSession session) {
+        this.currentController = session.controller().orElse(null);
+        this.currentInputMode = session.inputMode();
+        this.inGameInputHandler = session.inGameInputHandler().orElse(null);
+        this.inGameButtonGuide = session.inGameButtonGuide().orElse(null);
+        this.virtualMouseHandler = session.virtualMouseHandler();
+        this.keyboardOverlay = session.keyboardOverlay();
+        this.activeAllowKeyboardFallback = session.allowKeyboardFallback();
+    }
+
+    public void restoreMultiplayerSnapshot(ControlifyMultiplayerImpl.SessionSnapshot snapshot) {
+        this.currentController = snapshot.currentController();
+        this.currentInputMode = snapshot.currentInputMode();
+        this.inGameInputHandler = snapshot.inGameInputHandler();
+        this.inGameButtonGuide = snapshot.inGameButtonGuide();
+        this.virtualMouseHandler = snapshot.virtualMouseHandler();
+        this.keyboardOverlay = snapshot.keyboardOverlay();
+        this.activeAllowKeyboardFallback = snapshot.allowKeyboardFallback();
+    }
+
+    public boolean isActiveKeyboardFallbackAllowed() {
+        return activeAllowKeyboardFallback;
+    }
+
+    @Override
+    public @NotNull ControlifyMultiplayerApi multiplayer() {
+        return multiplayer;
     }
 
     public static Controlify instance() {
