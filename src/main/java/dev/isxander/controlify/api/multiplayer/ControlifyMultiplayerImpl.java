@@ -53,17 +53,18 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
 
     @Override
     public void setMultiplayerMode(boolean enabled) {
+        boolean changed = this.multiplayerMode != enabled;
         this.multiplayerMode = enabled;
-        if (enabled && primaryUsesKeyboardMouse) {
-            controlify.setCurrentController(null, false);
-        } else if (enabled) {
-            // Release any controller claimed by a secondary player from the primary single-player slot
-            controlify.getCurrentController().ifPresent(current -> {
-                String owner = claimedControllers.get(current.uid());
-                if (owner != null && !"slot-1".equals(owner)) {
-                    controlify.setCurrentController(null, false);
-                }
-            });
+        if (enabled) {
+            // In managed multiplayer mode, global single-player controller state stays strictly
+            // neutral; all controller-bound slots (including Player 1) execute exclusively inside
+            // their own pushed ControlifyPlayerSession scopes.
+            if (sessionStack.isEmpty()) {
+                controlify.setCurrentController(null, false);
+            }
+        } else if (changed && sessionStack.isEmpty() && controlify.getCurrentController().isEmpty()) {
+            // Returning to out-of-world menus (e.g. Title Screen): leave controller selection ready
+            // for normal menu navigation on next controller input.
         }
     }
 
@@ -152,11 +153,14 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     }
 
     @Override
-    public @NotNull SessionScope pushSession(@NotNull ControlifyPlayerSession session) {
-        Objects.requireNonNull(session, "session");
+    public @NotNull SessionScope pushSession(@Nullable ControlifyPlayerSession session) {
         SessionSnapshot previous = controlify.captureMultiplayerSnapshot();
         sessionStack.push(previous);
-        controlify.applyMultiplayerSession(session);
+        if (session != null) {
+            controlify.applyMultiplayerSession(session);
+        } else {
+            controlify.applyKeyboardMouseSession();
+        }
         return () -> {
             if (!sessionStack.isEmpty()) {
                 SessionSnapshot restore = sessionStack.pop();

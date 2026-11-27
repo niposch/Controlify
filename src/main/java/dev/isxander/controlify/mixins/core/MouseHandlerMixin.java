@@ -74,6 +74,9 @@ public class MouseHandlerMixin implements MouseMinecraftCallNotifier {
         *///?}
         if (window == windowHandle) {
             minecraft.execute(() -> {
+                if (Controlify.instance().multiplayer().isMultiplayerMode()) {
+                    return;
+                }
                 if (Controlify.instance().currentInputMode() != InputMode.MIXED) {
                     Controlify.instance().setInputMode(InputMode.KEYBOARD_MOUSE);
                 } else {
@@ -98,7 +101,9 @@ public class MouseHandlerMixin implements MouseMinecraftCallNotifier {
             )
     )
     private void moveMouseIfNecessary(CallbackInfo ci) {
-        if (!controlify$calledFromMinecraftSetScreen && ControlifyApi.get().currentInputMode().isController()) {
+        if (!controlify$calledFromMinecraftSetScreen
+                && !Controlify.instance().multiplayer().isMultiplayerMode()
+                && ControlifyApi.get().currentInputMode().isController()) {
             Controlify.instance().hideMouse(true, true);
         }
     }

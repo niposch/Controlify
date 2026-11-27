@@ -77,7 +77,7 @@ public abstract class MinecraftMixin implements InitialScreenRegistryDuck {
             )
     )
     private void hideMouseAfterRelease(Screen screen, CallbackInfo ci) {
-        if (ControlifyApi.get().currentInputMode().isController()) {
+        if (!Controlify.instance().multiplayer().isMultiplayerMode() && ControlifyApi.get().currentInputMode().isController()) {
             Controlify.instance().hideMouse(true, true);
         }
     }
@@ -97,6 +97,9 @@ public abstract class MinecraftMixin implements InitialScreenRegistryDuck {
 
     @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MouseHandler;handleAccumulatedMovement()V"))
     private void doPlayerLook(boolean tick, CallbackInfo ci) {
+        if (Controlify.instance().multiplayer().isMultiplayerMode()) {
+            return;
+        }
         Controlify.instance().inGameInputHandler().ifPresent(ih -> ih.processPlayerLook(getTickDelta()));
     }
 

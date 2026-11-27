@@ -26,6 +26,10 @@ public class ControllerPlayerMovement extends /*? if >=1.21.2 {*/ ClientInput /*
         this.player = player;
     }
 
+    public ControllerEntity controller() {
+        return this.controller;
+    }
+
     @Override
     //? if >=1.21.4 {
     public void tick() {
@@ -160,9 +164,12 @@ public class ControllerPlayerMovement extends /*? if >=1.21.2 {*/ ClientInput /*
 
         if (shouldBeControllerInput()) {
             boolean allowKeyboard = Controlify.instance().multiplayer().isKeyboardFallbackAllowed();
+            ControllerEntity active = Controlify.instance().getCurrentController().orElse(null);
+            boolean wrongController = player.input instanceof ControllerPlayerMovement cpm && cpm.controller() != active;
             if (player.input.getClass() == KeyboardInput.class
                     || (!allowKeyboard && player.input instanceof DualInput)
-                    || (allowKeyboard && player.input instanceof ControllerPlayerMovement)) {
+                    || (allowKeyboard && player.input instanceof ControllerPlayerMovement)
+                    || wrongController) {
                 updatePlayerInput(player);
             }
         }

@@ -440,13 +440,12 @@ public class Controlify implements ControlifyApi {
     }
 
     private void selectFirstConnectedController() {
-        if (multiplayer.isMultiplayerMode() && multiplayer.isPrimaryUsesKeyboardMouse()) {
+        if (multiplayer.isMultiplayerMode()) {
             this.setCurrentController(null, false);
             return;
         }
         Optional<ControllerEntity> firstController = controllerManager.getConnectedControllers()
                 .stream()
-                .filter(c -> !multiplayer.isMultiplayerMode() || !multiplayer.isControllerClaimed(c.uid()))
                 .findFirst();
         this.setCurrentController(firstController.orElse(null), true);
     }
@@ -491,9 +490,12 @@ public class Controlify implements ControlifyApi {
 
         LowBatteryNotifier.tick();
 
-        if (multiplayer.isMultiplayerMode() && multiplayer.isPrimaryUsesKeyboardMouse()) {
-            // Keep Player 1 strictly in Keyboard+Mouse mode so Controlify never attaches controller
-            // glyphs/keybinds or virtual mouse prompts to the non-controller player.
+        if (multiplayer.isMultiplayerMode()) {
+            // Managed two-phase multiplayer mode:
+            // Phase 1 (above) only polls hardware states into ControllerEntity instances.
+            // Phase 2 runs exclusively via ControlifyMultiplayerApi.tickSession() inside each
+            // player's isolated context scope, so global single-player state stays neutral and
+            // no controller can ever leak into or hijack another player.
             if (this.currentController != null || this.currentInputMode != InputMode.KEYBOARD_MOUSE) {
                 this.setCurrentController(null, false);
             }
@@ -501,26 +503,20 @@ public class Controlify implements ControlifyApi {
         }
 
         getCurrentController().ifPresent(currentController -> {
-            String owner = multiplayer.getControllerOwner(currentController.uid()).orElse(null);
-            boolean ownedBySecondary = owner != null && !"slot-1".equals(owner);
-            if (!multiplayer.isMultiplayerMode() || !ownedBySecondary) {
-                wrapControllerError(
-                        () -> tickActiveController(currentController, outOfFocus),
-                        "Ticking current controller",
-                        currentController
-                );
-            }
+            wrapControllerError(
+                    () -> tickActiveController(currentController, outOfFocus),
+                    "Ticking current controller",
+                    currentController
+            );
         });
-        if (!multiplayer.isMultiplayerMode()) {
-            for (ControllerEntity controller : controllerManager.getConnectedControllers()) {
-                if (controller.equals(getCurrentController().orElse(null))) continue;
+        for (ControllerEntity controller : controllerManager.getConnectedControllers()) {
+            if (controller.equals(getCurrentController().orElse(null))) continue;
 
-                wrapControllerError(
-                        () -> tickInactiveController(controller),
-                        "Ticking inactive controller",
-                        controller
-                );
-            }
+            wrapControllerError(
+                    () -> tickInactiveController(controller),
+                    "Ticking inactive controller",
+                    controller
+            );
         }
     }
 
@@ -566,7 +562,7 @@ public class Controlify implements ControlifyApi {
             }
         }
 
-        if (consecutiveInputSwitches > 100) {
+        if (!multiplayer.isMultiplayerMode() && consecutiveInputSwitches > 100) {
             CUtil.LOGGER.warn("Controlify detected current controller to be constantly giving input and has been disabled.");
             ToastUtils.sendToast(
                     Component.translatable("controlify.toast.faulty_input.title"),
@@ -848,6 +844,14 @@ public class Controlify implements ControlifyApi {
         this.virtualMouseHandler = session.virtualMouseHandler();
         this.keyboardOverlay = session.keyboardOverlay();
         this.activeAllowKeyboardFallback = session.allowKeyboardFallback();
+    }
+
+    public void applyKeyboardMouseSession() {
+        this.currentController = null;
+        this.currentInputMode = InputMode.KEYBOARD_MOUSE;
+        this.inGameInputHandler = null;
+        this.inGameButtonGuide = null;
+        this.activeAllowKeyboardFallback = true;
     }
 
     public void restoreMultiplayerSnapshot(ControlifyMultiplayerImpl.SessionSnapshot snapshot) {

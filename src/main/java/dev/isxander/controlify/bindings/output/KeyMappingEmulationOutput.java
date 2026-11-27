@@ -32,6 +32,9 @@ public class KeyMappingEmulationOutput implements DigitalOutput {
     }
 
     private void push() {
+        if (ControlifyApi.get().multiplayer().isMultiplayerMode()) {
+            return; // Managed multiplayer syncs emulated keybinds strictly inside each player's session scope.
+        }
         boolean now = stateAccess.digital(0);
         boolean prev = stateAccess.digital(1);
 

@@ -52,6 +52,9 @@ public class KeyboardHandlerMixin {
     @Unique
     private void onKeyboardInput() {
         minecraft.execute(() -> {
+            if (Controlify.instance().multiplayer().isMultiplayerMode()) {
+                return;
+            }
             if (Controlify.instance().currentInputMode() != InputMode.MIXED) {
                 Controlify.instance().setInputMode(InputMode.KEYBOARD_MOUSE);
             }

@@ -70,8 +70,9 @@ public interface ControlifyMultiplayerApi {
      * Pushes a player session onto Controlify's active state stack so that
      * {@link Controlify#getCurrentController()}, {@link Controlify#inGameInputHandler()},
      * {@link Controlify#virtualMouseHandler()}, etc. resolve to {@code session} until closed.
+     * Passing {@code null} explicitly pushes a clean {@code KEYBOARD_MOUSE} (no-controller) scope.
      */
-    @NotNull SessionScope pushSession(@NotNull ControlifyPlayerSession session);
+    @NotNull SessionScope pushSession(@Nullable ControlifyPlayerSession session);
 
     /**
      * Ticks a player session against the currently active {@code Minecraft.getInstance()}
