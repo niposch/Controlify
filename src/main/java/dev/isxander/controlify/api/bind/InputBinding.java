@@ -225,6 +225,11 @@ public interface InputBinding {
      */
     GuiPressOutput guiPressed();
 
+    /**
+     * Re-evaluates whether this binding is suppressed under {@link dev.isxander.controlify.Controlify#thisTickBindContexts()}.
+     */
+    default void refreshContextSuppression() {}
+
     Identifier ANALOGUE_NOW = CUtil.rl("analogue_now");
     Identifier ANALOGUE_PREV = CUtil.rl("analogue_prev");
     Identifier DIGITAL_NOW = CUtil.rl("digital_now");

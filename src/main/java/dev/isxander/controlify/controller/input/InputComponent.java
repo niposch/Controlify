@@ -103,6 +103,12 @@ public class InputComponent extends ECSComponentImpl {
         }
     }
 
+    public void refreshBindContexts() {
+        for (InputBinding binding : this.inputBindings.values()) {
+            binding.refreshContextSuppression();
+        }
+    }
+
     @Override
     public void attach(ControllerEntity controller) {
         super.attach(controller);

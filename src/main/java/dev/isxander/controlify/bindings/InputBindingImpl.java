@@ -147,13 +147,18 @@ public class InputBindingImpl implements InputBinding {
     }
 
     @Override
-    public void pushState(ControllerStateView state) {
+    public void refreshContextSuppression() {
         if (!this.contexts.isEmpty()) {
             Set<BindContext> thisTickContexts = Controlify.instance().thisTickBindContexts();
             this.suppressed = this.contexts.stream().noneMatch(thisTickContexts::contains);
         } else {
             this.suppressed = false;
         }
+    }
+
+    @Override
+    public void pushState(ControllerStateView state) {
+        refreshContextSuppression();
 
         float analogue = this.boundInput().state(state);
 

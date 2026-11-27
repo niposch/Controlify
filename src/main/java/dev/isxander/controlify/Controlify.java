@@ -709,6 +709,9 @@ public class Controlify implements ControlifyApi {
     }
 
     public void hideMouse(boolean hide, boolean moveMouse) {
+        if (!activeAllowKeyboardFallback) {
+            return;
+        }
         //? if >=1.21.9 {
         long handle = minecraft.getWindow().handle();
         //?} else {
@@ -786,6 +789,7 @@ public class Controlify implements ControlifyApi {
                 .filter(ctx -> ctx.isApplicable().apply(minecraft))
                 .collect(Collectors.toUnmodifiableSet());
         try {
+            controller.input().ifPresent(InputComponent::refreshBindContexts);
             wrapControllerError(
                     () -> tickActiveController(controller, outOfFocus),
                     "Ticking multiplayer session controller",

@@ -110,6 +110,23 @@ public interface ControlifyMultiplayerApi {
      */
     boolean isKeyboardFallbackAllowed();
 
+    /**
+     * Registers a synthetic virtual gamepad controller (primarily for automated integration tests).
+     */
+    @NotNull ControllerEntity registerVirtualController(@NotNull String uid, @NotNull String displayName);
+
+    /**
+     * Pushes a synthetic gamepad state snapshot (button names like "start", "east", "north",
+     * and axis names like "left_stick_up", "right_stick_right") into a registered virtual controller.
+     */
+    void pushVirtualControllerState(
+            @NotNull String uid,
+            @NotNull java.util.Set<String> pressedButtonNames,
+            @NotNull java.util.Map<String, Float> axisValues
+    );
+
+    void unregisterVirtualController(@NotNull String uid);
+
     static @NotNull ControlifyMultiplayerApi get() {
         return Controlify.instance().multiplayer();
     }

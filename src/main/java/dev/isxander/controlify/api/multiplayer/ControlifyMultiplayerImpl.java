@@ -3,12 +3,25 @@ package dev.isxander.controlify.api.multiplayer;
 import dev.isxander.controlify.Controlify;
 import dev.isxander.controlify.InputMode;
 import dev.isxander.controlify.bindings.ControlifyBindings;
+import dev.isxander.controlify.config.settings.profile.ProfileSettings;
 import dev.isxander.controlify.controller.ControllerEntity;
+import dev.isxander.controlify.controller.id.ControllerType;
+import dev.isxander.controlify.controller.impl.ControllerStateImpl;
+import dev.isxander.controlify.controller.info.ControllerInfo;
+import dev.isxander.controlify.controller.info.DriverNameComponent;
+import dev.isxander.controlify.controller.info.GUIDComponent;
+import dev.isxander.controlify.controller.info.UIDComponent;
+import dev.isxander.controlify.controller.input.DeadzoneGroup;
+import dev.isxander.controlify.controller.input.GamepadInputs;
+import dev.isxander.controlify.controller.input.InputComponent;
 import dev.isxander.controlify.controllermanager.ControllerManager;
+import dev.isxander.controlify.controllermanager.UniqueControllerID;
+import dev.isxander.controlify.driver.Driver;
 import dev.isxander.controlify.gui.guide.InGameButtonGuide;
 import dev.isxander.controlify.ingame.InGameInputHandler;
 import dev.isxander.controlify.screenop.ScreenProcessorProvider;
 import dev.isxander.controlify.screenop.keyboard.KeyboardOverlayManager;
+import dev.isxander.controlify.utils.CUtil;
 import dev.isxander.controlify.virtualmouse.VirtualMouseHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -25,6 +38,7 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     private final Controlify controlify;
     private boolean multiplayerMode = false;
     private final Map<String, String> claimedControllers = new ConcurrentHashMap<>();
+    private final Map<String, ControllerEntity> virtualControllers = new ConcurrentHashMap<>();
     private final Deque<SessionSnapshot> sessionStack = new ArrayDeque<>();
 
     public ControlifyMultiplayerImpl(Controlify controlify) {
@@ -43,10 +57,12 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
 
     @Override
     public @NotNull List<ControllerEntity> getConnectedControllers() {
-        return controlify.getControllerManager()
+        List<ControllerEntity> result = new ArrayList<>();
+        controlify.getControllerManager()
                 .map(ControllerManager::getConnectedControllers)
-                .map(List::copyOf)
-                .orElseGet(List::of);
+                .ifPresent(result::addAll);
+        result.addAll(virtualControllers.values());
+        return List.copyOf(result);
     }
 
     @Override
@@ -178,6 +194,91 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     @Override
     public boolean isKeyboardFallbackAllowed() {
         return controlify.isActiveKeyboardFallbackAllowed();
+    }
+
+    @Override
+    public @NotNull ControllerEntity registerVirtualController(@NotNull String uid, @NotNull String displayName) {
+        Objects.requireNonNull(uid, "uid");
+        Objects.requireNonNull(displayName, "displayName");
+        ControllerEntity existing = virtualControllers.get(uid);
+        if (existing != null) {
+            return existing;
+        }
+
+        UniqueControllerID ucid = new VirtualControllerId(uid);
+        ControllerType type = new ControllerType(displayName, "default", CUtil.rl("default"), false, false);
+        ControllerInfo info = new ControllerInfo(ucid, type, Optional.empty());
+        Driver virtualDriver = new Driver() {
+            @Override
+            public void addComponents(ControllerEntity controller) {
+                controller.setComponent(new UIDComponent(uid));
+                controller.setComponent(new GUIDComponent("virtual-" + uid));
+                controller.setComponent(new DriverNameComponent(displayName));
+                controller.setComponent(new InputComponent(
+                        controller,
+                        15,
+                        10,
+                        0,
+                        true,
+                        Set.of(
+                                new DeadzoneGroup(CUtil.rl("left_stick"), List.of(
+                                        GamepadInputs.LEFT_STICK_AXIS_UP,
+                                        GamepadInputs.LEFT_STICK_AXIS_DOWN,
+                                        GamepadInputs.LEFT_STICK_AXIS_LEFT,
+                                        GamepadInputs.LEFT_STICK_AXIS_RIGHT
+                                )),
+                                new DeadzoneGroup(CUtil.rl("right_stick"), List.of(
+                                        GamepadInputs.RIGHT_STICK_AXIS_UP,
+                                        GamepadInputs.RIGHT_STICK_AXIS_DOWN,
+                                        GamepadInputs.RIGHT_STICK_AXIS_LEFT,
+                                        GamepadInputs.RIGHT_STICK_AXIS_RIGHT
+                                ))
+                        ),
+                        "default"
+                ));
+            }
+        };
+
+        ControllerEntity entity = new ControllerEntity(
+                info,
+                virtualDriver,
+                controlify.config().getSettings().getOrCreateProfileSettings(type.namespace()),
+                ProfileSettings.createDefault(type.namespace()),
+                CUtil.LOGGER.createSubLogger("VirtualController-" + uid)
+        );
+        virtualControllers.put(uid, entity);
+        return entity;
+    }
+
+    @Override
+    public void pushVirtualControllerState(
+            @NotNull String uid,
+            @NotNull Set<String> pressedButtonNames,
+            @NotNull Map<String, Float> axisValues
+    ) {
+        ControllerEntity entity = virtualControllers.get(uid);
+        if (entity == null) return;
+        ControllerStateImpl state = new ControllerStateImpl();
+        for (String button : pressedButtonNames) {
+            state.setButton(CUtil.rl("button/" + button), true);
+        }
+        for (Map.Entry<String, Float> entry : axisValues.entrySet()) {
+            state.setAxis(CUtil.rl("axis/" + entry.getKey()), entry.getValue());
+        }
+        entity.input().ifPresent(input -> input.pushState(state));
+    }
+
+    @Override
+    public void unregisterVirtualController(@NotNull String uid) {
+        virtualControllers.remove(uid);
+        releaseController(uid);
+    }
+
+    private record VirtualControllerId(String uid) implements UniqueControllerID {
+        @Override
+        public String toString() {
+            return "VIRTUAL-" + uid;
+        }
     }
 
     public record SessionSnapshot(
