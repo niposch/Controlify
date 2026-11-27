@@ -816,9 +816,6 @@ public class Controlify implements ControlifyApi {
                     "Ticking multiplayer session controller",
                     controller
             );
-            if (minecraft.screen != null && virtualMouseHandler != null) {
-                virtualMouseHandler.updateMouse();
-            }
         } finally {
             this.thisTickContexts = previousContexts;
         }

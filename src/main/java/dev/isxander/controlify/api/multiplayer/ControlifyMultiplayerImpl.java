@@ -181,6 +181,9 @@ public final class ControlifyMultiplayerImpl implements ControlifyMultiplayerApi
     public void processSessionLook(@NotNull ControlifyPlayerSession session, float deltaTicks) {
         try (SessionScope ignored = pushSession(session)) {
             session.inGameInputHandler().ifPresent(handler -> handler.processPlayerLook(deltaTicks));
+            if (Minecraft.getInstance().screen != null) {
+                session.virtualMouseHandler().updateMouse();
+            }
         }
     }
 

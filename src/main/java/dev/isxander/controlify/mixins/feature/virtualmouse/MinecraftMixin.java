@@ -21,6 +21,9 @@ public class MinecraftMixin {
 
     @Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/MouseHandler;handleAccumulatedMovement()V"))
     private void onUpdateMouse(boolean tick, CallbackInfo ci) {
+        if (Controlify.instance().multiplayer().isMultiplayerMode()) {
+            return;
+        }
         Optional.ofNullable(Controlify.instance().virtualMouseHandler())
                 .ifPresent(VirtualMouseHandler::updateMouse);
     }

@@ -313,6 +313,7 @@ public class VirtualMouseHandler {
         //?} else {
         /*float delta = minecraft.getTimer().getRealtimeDeltaTicks();
         *///?}
+        delta = Mth.clamp(delta, 0f, 1f);
         //? if >=1.21.9 {
         var windowHandle = minecraft.getWindow().handle();
         //?} else {
