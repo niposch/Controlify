@@ -789,7 +789,10 @@ public class Controlify implements ControlifyApi {
                 .filter(ctx -> ctx.isApplicable().apply(minecraft))
                 .collect(Collectors.toUnmodifiableSet());
         try {
-            controller.input().ifPresent(InputComponent::refreshBindContexts);
+            controller.input().ifPresent(input -> {
+                input.refreshBindContexts();
+                input.syncSessionKeyEmulations();
+            });
             wrapControllerError(
                     () -> tickActiveController(controller, outOfFocus),
                     "Ticking multiplayer session controller",

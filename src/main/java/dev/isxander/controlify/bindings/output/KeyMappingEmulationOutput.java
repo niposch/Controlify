@@ -14,6 +14,7 @@ public class KeyMappingEmulationOutput implements DigitalOutput {
     private final ControllerEntity controller;
     private final StateAccess stateAccess;
     private final KeyMapping keyMapping;
+    private boolean appliedDown;
 
     public KeyMappingEmulationOutput(ControllerEntity controller, InputBinding binding, KeyMapping keyMapping, BooleanSupplier toggleCondition) {
         this.controller = controller;
@@ -43,8 +44,32 @@ public class KeyMappingEmulationOutput implements DigitalOutput {
         KeyMappingHandle handle = (KeyMappingHandle) keyMapping;
         if (now && !prev) {
             handle.controlify$setPressed(true);
+            appliedDown = true;
         } else if (prev && !now) {
             handle.controlify$setPressed(false);
+            appliedDown = false;
+        }
+    }
+
+    /**
+     * Synchronizes this key mapping emulation inside a multiplayer player session tick,
+     * after the player's {@link KeyMapping} state and bind contexts have been swapped in.
+     */
+    public void syncSessionEmulation() {
+        if (ControlifyApi.get().getCurrentController().orElse(null) != controller)
+            return;
+
+        KeyMappingHandle handle = (KeyMappingHandle) keyMapping;
+        boolean wantDown = !stateAccess.isSuppressed()
+                && Minecraft.getInstance().screen == null
+                && stateAccess.digital(0);
+
+        if (wantDown && !appliedDown) {
+            handle.controlify$setPressed(true);
+            appliedDown = true;
+        } else if (!wantDown && appliedDown) {
+            handle.controlify$setPressed(false);
+            appliedDown = false;
         }
     }
 }

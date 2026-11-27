@@ -109,6 +109,15 @@ public class InputComponent extends ECSComponentImpl {
         }
     }
 
+    public void syncSessionKeyEmulations() {
+        for (InputBinding binding : this.inputBindings.values()) {
+            if (binding.getDigitalOutput(InputBinding.KEY_EMULATION)
+                    instanceof dev.isxander.controlify.bindings.output.KeyMappingEmulationOutput emulation) {
+                emulation.syncSessionEmulation();
+            }
+        }
+    }
+
     @Override
     public void attach(ControllerEntity controller) {
         super.attach(controller);
