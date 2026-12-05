@@ -16,8 +16,11 @@ public class ControlifyCompat {
     public static final String IMMEDIATELY_FAST = "immediatelyfast";
     public static final String SIMPLE_VOICE_CHAT = "voicechat";
     public static final String FANCY_MENU = "fancymenu";
+    public static final String FTB_LIBRARY = "ftblibrary";
 
     public static void init() {
+        dev.isxander.controlify.compatibility.ftblibrary.FtbLibraryScreenProcessor.register();
+
         //? if simple_voice_chat {
         try {
             wrapCompatCall(

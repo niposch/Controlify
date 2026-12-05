@@ -212,6 +212,11 @@ public class ScreenProcessor<T extends Screen> {
         Minecraft.getInstance().setLastInputType(InputType.MOUSE);
     }
 
+    public void onVirtualMouseBack(ControllerEntity controller) {
+        playClackSound();
+        screen.onClose();
+    }
+
     protected boolean handleComponentButtonOverride(ControllerEntity controller) {
         var focusTree = getFocusTree();
         while (!focusTree.isEmpty()) {

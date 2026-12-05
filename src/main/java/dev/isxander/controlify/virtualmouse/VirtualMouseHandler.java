@@ -131,8 +131,7 @@ public class VirtualMouseHandler {
         }
 
         if (ControlifyBindings.GUI_BACK.on(controller).justPressed() && minecraft.screen != null) {
-            ScreenProcessor.playClackSound();
-            minecraft.screen.onClose();
+            ScreenProcessorProvider.provide(minecraft.screen).onVirtualMouseBack(controller);
         }
     }
 
@@ -911,13 +910,22 @@ public class VirtualMouseHandler {
                         .globalSettings()
                         .virtualMouseScreens
                         .stream()
-                        .anyMatch(s -> s.isAssignableFrom(minecraft.screen.getClass()));
+                        .anyMatch(s -> s.isAssignableFrom(minecraft.screen.getClass()))
+                        || isCustomScreenWithoutWidgets(minecraft.screen);
                 case ENABLED, CURSOR_ONLY, CURSOR_SCROLL -> true;
                 case DISABLED -> false;
             };
         }
 
         return false;
+    }
+
+    private static boolean isCustomScreenWithoutWidgets(net.minecraft.client.gui.screens.Screen screen) {
+        String className = screen.getClass().getName();
+        if (className.startsWith("net.minecraft.") || className.startsWith("dev.isxander.controlify.")) {
+            return false;
+        }
+        return screen.shouldCloseOnEsc() && screen.children().isEmpty();
     }
 
     public void toggleVirtualMouse() {
